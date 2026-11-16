@@ -1,0 +1,75 @@
+{
+  "_dashableExportVersion": 1,
+  "dashboard": {
+    "name": "Spike Test",
+    "width": 800,
+    "height": 480,
+    "dashboardBackgroundColor": "#0b0d10",
+    "enableModernGradientEffect": true,
+    "modernGradientSphere1Speed": 20,
+    "modernGradientSphere2Speed": 25,
+    "modernGradientSphere3Speed": 30,
+    "modernGradientGlowSpeed": 10,
+    "modernGradientSphere1HexColor1": "#ff5f6d",
+    "modernGradientSphere1HexColor2": "#ffc371",
+    "modernGradientSphere2HexColor1": "#2196f3",
+    "modernGradientSphere2HexColor2": "#21cbf3",
+    "modernGradientSphere3HexColor1": "#8e2de2",
+    "modernGradientSphere3HexColor2": "#4a00e0",
+    "modernGradientGlowHexColor": "#ffffff",
+    "conditionalVisibilityConfig": {
+      "entityId": "input_boolean.focus_mode",
+      "attributePath": "state",
+      "rules": [
+        { "operator": "eq", "value": "on", "action": "hide", "targetMode": "not_selected", "targetWidgetIds": ["w-title"] }
+      ]
+    },
+    "widgets": [
+      {
+        "id": "w-title", "type": "label-widget", "x": 40, "y": 30, "width": 480, "height": 44, "zIndex": 1,
+        "labelText": "Dashable running inside Home Assistant",
+        "transparentBackground": true, "noBorder": true, "fontSize": 26, "fontWeight": "700"
+      },
+      {
+        "id": "w-temp", "type": "entity-value", "x": 40, "y": 110, "width": 260, "height": 90, "zIndex": 2,
+        "entityId": "sensor.living_room_temperature",
+        "label": "Living Room", "showLabel": true,
+        "valueFontSize": 40, "transparentBackground": false, "noBorder": false
+      },
+      {
+        "id": "w-toggle", "type": "toggle-slider", "x": 340, "y": 110, "width": 160, "height": 60, "zIndex": 3,
+        "entityId": "light.kitchen"
+      },
+      {
+        "id": "w-nav", "type": "button-widget", "x": 40, "y": 190, "width": 220, "height": 44, "zIndex": 9,
+        "buttonActionType": "navigateToDashboard", "targetDashboardId": "second", "buttonText": "Go to Second Dashboard"
+      },
+      {
+        "id": "w-clock", "type": "digital-clock-widget", "x": 530, "y": 110, "width": 250, "height": 80, "zIndex": 6,
+        "fontSize": 40, "fontFamily": "Bitcount Prop Single", "fontWeight": "700",
+        "textColor": "hsl(var(--primary))", "timeFormat_showSeconds": true, "timeFormat_is24Hour": false,
+        "timeFormat_showAmPm": true, "transparentBackground": true, "noBorder": true
+      },
+      {
+        "id": "w-cam", "type": "webrtc-widget", "x": 530, "y": 220, "width": 250, "height": 150, "zIndex": 7,
+        "entityId": "camera.front_door"
+      },
+      {
+        "id": "w-multi", "type": "multi-select-toggle", "x": 530, "y": 400, "width": 250, "height": 44, "zIndex": 8,
+        "entityId": "input_select.camera_view"
+      },
+      {
+        "id": "w-group", "type": "group", "x": 40, "y": 240, "width": 460, "height": 180, "zIndex": 4,
+        "childWidgetIds": ["w-g-label", "w-g-value"]
+      },
+      {
+        "id": "w-g-label", "type": "label-widget", "groupId": "w-group", "x": 16, "y": 12, "width": 220, "height": 28, "zIndex": 1,
+        "labelText": "Grouped widgets", "transparentBackground": true, "noBorder": true, "fontSize": 16
+      },
+      {
+        "id": "w-g-value", "type": "entity-value", "groupId": "w-group", "x": 16, "y": 60, "width": 240, "height": 80, "zIndex": 2,
+        "entityId": "sensor.energy_usage", "label": "Energy", "showLabel": true, "valueFontSize": 32
+      }
+    ]
+  }
+}

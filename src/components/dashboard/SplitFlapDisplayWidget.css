@@ -1,0 +1,94 @@
+
+.split-flap-container {
+	-webkit-perspective: 400px;
+	-moz-perspective: 400px;
+	-webkit-perspective-origin: 50% 50%;
+	-moz-perspective-origin: 50% 50%;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.split-flap-container *, .split-flap-container *::before, .split-flap-container *::after {
+	-webkit-transform-style: preserve-3d;
+	-moz-transform-style: preserve-3d;
+}
+
+.split-flap-widget {
+    display: flex;
+    flex-direction: column;
+    gap: 4px; /* Adjust gap between lines */
+    padding: 10px;
+    border-radius: 10px;
+}
+
+.split-flap-line {
+    list-style-type: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: row;
+    gap: 4px; /* Adjust gap between characters */
+}
+
+/* Individual letter/segment */
+.split-flap-segment {
+    font-family: 'Orbitron', sans-serif;
+    color: var(--text-color, #CCCCCC); /* Lighter default color */
+    text-align: center;
+    position: relative;
+    float: left;
+    font-weight: 900;
+}
+
+.split-flap-segment div {
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.1); /* Subtle top highlight */
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    height: 50%;
+    box-shadow: inset 0 0 10px rgba(90,90,90,.1);
+}
+
+.split-flap-segment .front,
+.split-flap-segment .flip-front,
+.split-flap-segment .flip-back,
+.split-flap-segment .back {
+    position: absolute;
+    overflow: hidden;
+    background-color: var(--bg-color, #222);
+    text-transform: uppercase;
+}
+
+.split-flap-segment .front {
+    top: 0;
+    border-radius: 10px 10px 0 0;
+    border-bottom: 1px solid rgba(0,0,0,0.4);
+}
+
+.split-flap-segment .back {
+    top: 50%;
+    border-radius: 0 0 10px 10px;
+    line-height: 0;
+    overflow: hidden;
+}
+
+.split-flap-segment .flip-back {
+    top: 0;
+    background-color: var(--bg-color, #222);
+    border-radius: 10px 10px 0 0;
+    transform-origin: bottom center;
+    border-bottom: 1px solid rgba(0,0,0,0.4);
+}
+
+.split-flap-segment .flip-front {
+    top: 50%;
+    line-height: 0;
+    overflow: hidden;
+    border-radius: 0 0 10px 10px;
+    transform-origin: top center;
+}

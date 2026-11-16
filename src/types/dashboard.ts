@@ -1,0 +1,1696 @@
+
+'use client';
+
+import type { Timestamp } from 'firebase/firestore';
+
+export interface HACallServiceMessage {
+  type: 'call_service';
+  domain: string;
+  service: string;
+  service_data?: Record<string, any>;
+  target?: {
+    entity_id?: string | string[];
+    device_id?: string | string[];
+    area_id?: string | string[];
+  };
+}
+
+export interface RefreshConfig {
+  mode: 'off' | 'interval' | 'specificTimes';
+  intervalMinutes?: number;
+  specificTimes?: string[]; // e.g., ["01:00", "13:00"]
+}
+
+export interface MediaPreset {
+  id: string; // Firestore document ID
+  name: string; // User-defined name for the preset
+  createdAt: Timestamp;
+  media_content_id: string;
+  media_content_type: string;
+  media_title?: string;
+  media_artist?: string;
+  media_album_name?: string;
+  entity_picture?: string; // URL to artwork
+}
+
+export interface CaseTransform {
+  id: string;
+  /** Set when this transform was applied to several widgets at once. */
+  sharedGroupId?: string;
+  type: 'caseTransform';
+  caseType: 'uppercase' | 'lowercase' | 'titlecase' | 'sentencecase';
+}
+
+export interface DateFormatTransform {
+  id: string;
+  /** Set when this transform was applied to several widgets at once. */
+  sharedGroupId?: string;
+  type: 'dateFormat';
+  outputFormat: string;
+  dateFormatOnlyMatch?: boolean;
+}
+
+export interface RoundTransform {
+  id: string;
+  /** Set when this transform was applied to several widgets at once. */
+  sharedGroupId?: string;
+  type: 'round';
+  decimalPlaces?: number;
+}
+
+export interface ScaleTransform {
+  id: string;
+  /** Set when this transform was applied to several widgets at once. */
+  sharedGroupId?: string;
+  type: 'scale';
+  /** value * factor + offset — e.g. factor 1/86400 turns seconds into days. */
+  factor?: number;
+  offset?: number;
+}
+
+export interface CelsiusToFahrenheitTransform {
+  id: string;
+  /** Set when this transform was applied to several widgets at once. */
+  sharedGroupId?: string;
+  type: 'celsiusToFahrenheit';
+}
+
+export interface FahrenheitToCelsiusTransform {
+  id: string;
+  /** Set when this transform was applied to several widgets at once. */
+  sharedGroupId?: string;
+  type: 'fahrenheitToCelsius';
+}
+
+export interface WidgetView {
+  id: string; // Unique ID for the view (e.g., nanoid)
+  label?: string; // Optional label for the view (e.g., "Front", "Back", "Step 1")
+  childWidgetIds: string[];
+  backgroundColor?: string;
+  // Per-view override properties?
+  // For now let's keep it simple.
+}
+
+export interface ReplaceTransform {
+  id: string;
+  type: 'replace';
+  find: string;
+  replace: string;
+  occurrence: 'all' | 'first' | 'last';
+}
+
+export interface ConcatenateTransform {
+  id: string;
+  type: 'concatenate';
+  prefixText?: string;
+  suffixText?: string;
+  prefixEntityId?: string;
+  prefixAttributePath?: string;
+  suffixEntityId?: string;
+  suffixAttributePath?: string;
+}
+
+export interface OrdinalizeTransform {
+  id: string;
+  /** Set when this transform was applied to several widgets at once. */
+  sharedGroupId?: string;
+  type: 'ordinalize';
+  occurrence: 'all' | 'first' | 'last';
+}
+
+
+export interface PercentageTransform {
+  id: string;
+  /** Set when this transform was applied to several widgets at once. */
+  sharedGroupId?: string;
+  type: 'percentage';
+  /** The raw value that equals 100% — 1 for 0..1 fractions (default), 255 for
+   * brightness, 1000 for a raw scale, etc. */
+  maxValue?: number;
+  decimalPlaces?: number;
+  /** Append the % sign (default true). */
+  showSymbol?: boolean;
+}
+
+// In the future, this can be a union of different transform types
+export type TransformConfig = DateFormatTransform | CaseTransform | RoundTransform | ScaleTransform | CelsiusToFahrenheitTransform | FahrenheitToCelsiusTransform | ReplaceTransform | ConcatenateTransform | OrdinalizeTransform | PercentageTransform;
+
+
+export interface ConditionConfig {
+  id: string;
+  /** Set when this condition was applied to several widgets at once, so the
+   * shared copies can be edited/removed together across the selection. */
+  sharedGroupId?: string;
+  entityId?: string;
+  attributePath?: string;
+  operator?: 'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte' | 'includes' | 'not_includes' | 'is_null' | 'is_not_null';
+  value?: string;
+
+  // Style overrides
+  buttonText?: string; // For button widget
+  labelText?: string; // For label widget
+  customText?: string; // For slider widget text
+
+  textColor?: string;
+  backgroundColor?: string;
+  opacity?: number;
+  fontSize?: number;
+  fontFamily?: string;
+  fontWeight?: string;
+  textAlign?: 'left' | 'center' | 'right';
+  verticalAlign?: 'top' | 'middle' | 'bottom';
+  rotation?: number;
+  flipHorizontal?: boolean;
+  flipVertical?: boolean;
+  borderRadiusTopLeft?: number;
+  borderRadiusTopRight?: number;
+  borderRadiusBottomRight?: number;
+  borderRadiusBottomLeft?: number;
+  borderColor?: string;
+  borderWidth?: number;
+  imageOpacity?: number;
+  imageScale?: number;
+  animationType?: 'none' | 'fade' | 'rotate' | 'rotate-reverse' | 'shimmer' | 'glitch' | 'bass';
+  animationDuration?: number;
+  animationRotationSpeed?: number;
+
+  // IconWidget specific overrides
+  iconSourceType?: 'lucide' | 'emoji';
+  emojiCharacter?: string;
+  iconName?: string;
+  iconColor?: string;
+  iconFillColor?: string;
+  iconSize?: number;
+
+  // SliderWidget specific overrides
+  trackColor?: string;
+  barColor?: string;
+  thumbColor?: string;
+  hideThumb?: boolean;
+  sliderTrackColorOn?: string;
+  sliderTrackColorOff?: string;
+  sliderTextColorOn?: string;
+  sliderTextColorOff?: string;
+
+  // Position & Size overrides
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+
+  hideWidget?: boolean;
+  /** Widget is hidden UNLESS this condition matches (inverse of hideWidget). */
+  showWidget?: boolean;
+  disableSpecialEffects?: boolean;
+
+  // ImageWidget specific overrides
+  /** Visual box: override the animated background effect when the condition is
+   * met. `{type:'none'}` forces it OFF; undefined leaves the base effect. */
+  overrideBoxBackgroundEffect?: import('@/lib/backgroundEffects').BackgroundEffectConfig;
+  overrideImageSourceType?: 'url' | 'entity';
+  overrideImageUrlOrAttribute?: string;
+  overrideImageTransitionType?: 'fade' | 'slide-left' | 'slide-right' | 'slide-up' | 'slide-down';
+  overrideImageTransitionDuration?: number;
+
+  // RingClockWidget specific overrides
+  ringClockOnOffState?: 'on' | 'off';
+}
+
+export interface ConditionalNavigationRule {
+  id: string;
+  /** 'entity' (default) fires when the entity condition transitions to met;
+   * 'time' fires at a local wall-clock time on selected days (like an alarm). */
+  triggerType?: 'entity' | 'time';
+  /** Per-rule trigger entity; falls back to the config-level entity (legacy). */
+  entityId?: string;
+  attributePath?: string;
+  operator?: 'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte' | 'includes' | 'not_includes' | 'is_null' | 'is_not_null';
+  value: string; // The value to compare against
+  /** time trigger: "HH:MM" local time. */
+  timeAt?: string;
+  /** time trigger: days of week (0=Sun..6=Sat); empty/undefined = every day. */
+  timeDays?: number[];
+  /** What the rule navigates to. Defaults to 'dashboard' when absent (legacy). */
+  targetType?: 'dashboard' | 'page';
+  dashboardId: string; // The dashboard to navigate to (when targetType = 'dashboard')
+  /** Springboard page on THIS dashboard (when targetType = 'page'): 1-based
+   * page number, or relative next/prev. */
+  targetPage?: number | 'next' | 'prev';
+  /** How the automatic return arms after this rule fires. While armed it also
+   * suspends the idle return, so a rule can hold a page longer than idle would.
+   * (legacy: returnWhenCleared true = 'whenCleared') */
+  returnMode?: 'none' | 'whenCleared' | 'afterSeconds';
+  returnAfterSeconds?: number;
+  returnWhenCleared?: boolean;
+  /** Where the return goes; default = the dashboard/page showing when the rule
+   * fired. */
+  returnDashboardId?: string;
+  returnPage?: number | 'next' | 'prev';
+}
+
+
+export interface ConditionalNavigationConfig {
+  haConnectionId?: string;
+  entityId?: string;
+  attributePath?: string;
+  rules: ConditionalNavigationRule[];
+  /** Idle return: with no touches/keys for this many seconds, navigate to the
+   * idle target (0/unset = off). */
+  idleReturnSeconds?: number;
+  idleReturnTargetType?: 'dashboard' | 'page';
+  idleReturnDashboardId?: string;
+  idleReturnPage?: number | 'next' | 'prev';
+}
+
+/** A physical speaker exposed as up to two entities (native + Music Assistant),
+ * merged so widgets can control it as one and always see the active source. */
+export interface MediaDevicePair {
+  id: string;
+  name: string;
+  /** The native integration entity (apple_tv / sonos / cast / …). */
+  nativeEntityId?: string;
+  /** The Music Assistant entity for the same speaker. */
+  maEntityId?: string;
+}
+
+export interface ConditionalVisibilityRule {
+  id: string;
+  operator?: 'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte' | 'includes' | 'not_includes' | 'is_null' | 'is_not_null';
+  value: string;
+  action: 'hide' | 'transparency';
+  transparencyValue?: number; // 0-100, used when action is 'transparency'
+  targetMode: 'selected' | 'not_selected'; // Apply to selected widgets, or everything NOT selected
+  targetWidgetIds: string[]; // The "selected" widgets
+}
+
+export interface ConditionalVisibilityConfig {
+  haConnectionId?: string;
+  entityId?: string;
+  attributePath?: string;
+  rules: ConditionalVisibilityRule[];
+}
+
+export interface AudioConfig {
+  enabled?: boolean;
+  mode?: 'sound' | 'tts';
+  soundUrl?: string;
+  ttsText?: string;
+  scheduleMode?: 'interval' | 'onThe';
+  frequencyMinutes?: number;
+  onTheMinuteInterval?: 15 | 30 | 60;
+  activeDays?: number[]; // 0 for Sunday, 6 for Saturday
+  activeStartTime?: string; // "HH:mm" format
+  activeEndTime?: string; // "HH:mm" format
+  announceOnValueChange?: boolean;
+  volumeMode?: 'global' | 'custom';
+  customVolume?: number; // 0 to 1
+}
+
+export interface MediaPresetButtonConfig {
+  presetId?: string;
+  /** Embedded copy of the assigned preset so the widget works without
+   * Firestore (HA panel / offline). Auto-refreshed while the widget renders
+   * in the web app, where the live preset library is available. */
+  preset?: {
+    name: string;
+    media_content_id: string;
+    media_content_type: string;
+    media_title?: string | null;
+    media_artist?: string | null;
+    media_album_name?: string | null;
+    entity_picture?: string | null;
+  };
+  customName?: string;
+  showArtwork?: boolean;
+  showButtonText?: boolean;
+  fontFamily?: string;
+  fontSize?: number;
+  fontWeight?: string;
+  textColor?: string;
+  artworkPosition?: 'background' | 'left' | 'right';
+  textAlign?: 'left' | 'center' | 'right';
+  backgroundColor?: string;
+  borderRadiusTopLeft?: number;
+  borderRadiusTopRight?: number;
+  borderRadiusBottomLeft?: number;
+  borderRadiusBottomRight?: number;
+}
+
+export interface ActionToggleTarget {
+  id: string; // Unique ID for this configuration entry
+  targetWidgetId?: string;
+  toggledX?: number;
+  toggledY?: number;
+  toggledWidth?: number;
+  toggledHeight?: number;
+  widgetAId?: string; // Source widget for swap/move
+  widgetBId?: string; // Target widget for swap/move
+  swapProperties?: boolean;
+}
+
+export interface StageMemberRule {
+  id: string;
+  entityId?: string;
+  attributePath?: string;
+  operator?: 'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte' | 'includes' | 'not_includes' | 'is_null' | 'is_not_null';
+  value?: string;
+  /** 'require': member is only active while this rule matches (all require
+   *  rules must pass). 'boost': adds `boost` to the member's priority while
+   *  matching — e.g. a camera jumping to the hero slot on motion. */
+  kind?: 'require' | 'boost';
+  boost?: number;
+}
+
+export interface StageMember {
+  id: string;
+  /** The member widget's id (a group, or any individual top-level widget). */
+  groupId: string;
+  priority?: number;
+  rules?: StageMemberRule[];
+  /** When true, the member stays visible at its own canvas position and only
+   * disappears from there WHILE it occupies a stage slot (e.g. camera
+   * thumbnails that snap to the stage on motion and return afterwards).
+   * Default false = classic backstage member, never shown at home. */
+  showWhenOffstage?: boolean;
+}
+
+export interface PlaceholderAction {
+  id: string;
+  conditionEntityId?: string;
+  conditionAttributePath?: string;
+  conditionOperator?: 'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte' | 'includes' | 'not_includes' | 'is_null' | 'is_not_null';
+  conditionValue?: string;
+  targetWidgetId?: string;
+  hideWidget?: boolean;
+}
+
+export interface VisualBoxAction {
+  id: string;
+  actionType?: 'serviceCall' | 'navigateToDashboard' | 'toggleWidgetProperties' | 'goToPage' | 'toggleWidgetVisibility' | 'flipWidget' | 'startCountdown' | 'unlockKiosk' | 'wait';
+  /** goToPage: 1-based page number, or relative next/prev. */
+  targetPage?: number | 'next' | 'prev';
+
+  /** wait step: pause the sequence for N seconds (async — never blocks the UI). */
+  waitSeconds?: number;
+
+  // For toggleWidgetVisibility
+  visibilityTargetWidgetId?: string;
+  visibilityMode?: 'toggle' | 'show' | 'hide';
+  visibilityAutoHideSeconds?: number;
+
+  // For flipWidget
+  flipTargetWidgetId?: string;
+  flipBackSeconds?: number;
+  flipTargetView?: number | 'next' | 'prev';
+
+  // For startCountdown
+  countdownTargetWidgetId?: string;
+  countdownDurationSeconds?: number;
+
+  // For unlockKiosk: minutes the kiosk controls stay unlocked (0 = re-lock now).
+  unlockMinutes?: number;
+
+  // For serviceCall
+  haConnectionId?: string;
+  serviceTargetEntityId?: string;
+  serviceDomain?: string;
+  serviceName?: string;
+  serviceData?: string;
+
+  // For navigateToDashboard
+  targetDashboardId?: string;
+  navigateToFullScreen?: boolean;
+
+  // For toggleWidgetProperties
+  actionToggleType?: 'manual' | 'swap';
+  actionToggleTargets?: ActionToggleTarget[];
+}
+
+
+export interface WidgetView {
+  id: string;
+  title: string;
+  width?: number;
+  height?: number;
+  x: number;
+  y: number;
+  zIndex?: number;
+}
+
+export interface WidgetConfig {
+  id: string;
+  type: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  zIndex?: number;
+  customDisplayName?: string;
+  customRoomName?: string;
+  haConnectionId?: string;
+
+  // Style Template Linking
+  // @see src/lib/style-properties.ts for STYLE_PROPERTY_KEYS
+  // @see src/hooks/useStyleTemplate.ts for application logic
+  styleTemplateId?: string;
+  styleTemplateMode?: 'link' | 'copy';
+
+  entityId?: string;
+  displayAttribute?: string;
+  imageAttribute?: string;
+  imageFit?: 'cover' | 'contain' | 'fill' | 'scale-down' | 'none';
+  imageOpacity?: number;
+  imageScale?: number;
+  imageBorderRadiusTopLeft?: number;
+  imageBorderRadiusTopRight?: number;
+  imageBorderRadiusBottomRight?: number;
+  imageBorderRadiusBottomLeft?: number;
+  // Chroma-key background removal (image widget): pixels near the key colour
+  // become transparent. Processed once per image on a canvas; non-destructive.
+  imageChromaKeyEnabled?: boolean;
+  imageChromaKeyColor?: string;
+  imageChromaKeyTolerance?: number; // 0–100
+  imageChromaKeySoftness?: number;  // 0–100 (edge feather)
+  // Edge cropping (image widget): percent trimmed from each side before the
+  // image is fitted/scaled. Runs in the same one-time canvas pass as keying.
+  imageCropTop?: number;    // 0–49
+  imageCropRight?: number;  // 0–49
+  imageCropBottom?: number; // 0–49
+  imageCropLeft?: number;   // 0–49
+  // Linear gauge (display-only animated bar). Reuses minValue/maxValue,
+  // progressColor/trackColor, segments, showValue/showUnit/unitText and the
+  // centerText*/unitText* font fields shared with the radial gauge.
+  linearGaugeOrientation?: 'horizontal' | 'vertical';
+  linearGaugeStyle?: 'solid' | 'bars' | 'dots' | 'retro';
+  linearGaugeSegmentCount?: number;   // cells for bars/dots/retro
+  linearGaugeSegmentGap?: number;     // px between cells
+  linearGaugeColorMode?: 'value' | 'spectrum';
+  linearGaugeRounded?: boolean;
+  linearGaugeGlow?: boolean;
+  linearGaugeThicknessPct?: number;   // bar cross-axis thickness, % of available
+  linearGaugeShowTicks?: boolean;
+  linearGaugeTickCount?: number;      // number of intervals
+  linearGaugeShowTickLabels?: boolean;
+  linearGaugeTickFontSize?: number;
+  linearGaugeTickColor?: string;
+  linearGaugeDecimals?: number;
+  /** Show the value as a percent of the min→max range (e.g. 0.25 on a 0–1
+   * gauge displays "25%"). Overrides the unit with "%". */
+  linearGaugeShowAsPercent?: boolean;
+  // Needle gauge overhaul: arc drawing mode + spring/colour options.
+  // 'bands' = hard segment bands (legacy default), 'blend' = smooth gradient
+  // arc through the ranges, 'fill' = arc fills to the value in the blended colour.
+  gaugeArcMode?: 'bands' | 'blend' | 'fill';
+  gaugeGlow?: boolean;
+  gaugeValueColorFollows?: boolean;
+  /** Decimal places for the gauge value. Unset = legacy heuristic (1 for temperature paths, up to 2 otherwise). */
+  gaugeDecimals?: number;
+  // Radial progress overhaul.
+  radialColorMode?: 'value' | 'spectrum';
+  radialSegmented?: boolean;
+  radialSegmentCount?: number;
+  radialSegmentGapDeg?: number;
+  radialGlow?: boolean;
+  radialValueColorFollows?: boolean;
+  // Animated background effect inside a visual box (same system as the
+  // dashboard-level backgroundEffect; rendered behind the box's content).
+  boxBackgroundEffect?: import('@/lib/backgroundEffects').BackgroundEffectConfig | null;
+  labelText?: string;
+  fontSize?: number;
+  fontFamily?: string;
+  fontWeight?: string;
+  textAlign?: 'left' | 'center' | 'right';
+  verticalAlign?: 'top' | 'middle' | 'bottom';
+  textColor?: string;
+  customText?: string;
+  groupId?: string;
+  childWidgetIds?: string[];
+
+  transparentBackground?: boolean;
+  /** 0–100: partial transparency for the BACKGROUND only (text/content stays
+   *  opaque). 100/unset = solid. Applied via color-mix so any color format
+   *  works. Currently honored by Label and Entity Value. */
+  backgroundOpacity?: number;
+  noBorder?: boolean;
+  borderRadius?: number; // Kept for backward compatibility, new widgets use individual corners
+  borderRadiusTopLeft?: number;
+  borderRadiusTopRight?: number;
+  borderRadiusBottomRight?: number;
+  borderRadiusBottomLeft?: number;
+  rotation?: number;
+  flipHorizontal?: boolean;
+  flipVertical?: boolean;
+  borderColor?: string;
+  borderWidth?: number;
+  backgroundColor?: string;
+  backgroundColorOpacity?: number; // New for chart widget background
+  opacity?: number;
+
+  animationType?: 'none' | 'fade' | 'rotate' | 'rotate-reverse' | 'shimmer' | 'glitch' | 'bass';
+  animationDuration?: number; // for fade, shimmer, glitch
+  animationRotationSpeed?: number; // for rotate
+
+  // Auto-hide properties
+  autoHideEnabled?: boolean;
+  autoHideTimeoutSeconds?: number;
+  autoHideAnimation?: 'fade' | 'slide-up' | 'slide-down' | 'slide-left' | 'slide-right';
+
+
+  // Background effect properties
+  enableFloatingDotsEffect?: boolean;
+  enableModernGradientEffect?: boolean;
+  enableAnimatedGradientEffect?: boolean;
+  // New animated background system (takes precedence over the legacy booleans
+  // above when set): effect id + colours/density/speed/opacity/size options.
+  backgroundEffect?: import('@/lib/backgroundEffects').BackgroundEffectConfig | null;
+  enableGlassEffect?: boolean;
+  enableLiquidGlassEffect?: boolean;
+  enableLiftedPanelEffect?: boolean;
+  enableSunkenPanelEffect?: boolean;
+  enableInnerShadowEffect?: boolean;
+  panelPadding?: number;
+  floatingDotsAnimationSpeed1?: number;
+  floatingDotsAnimationSpeed2?: number;
+
+  modernGradientSphere1Speed?: number;
+  modernGradientSphere2Speed?: number;
+  modernGradientSphere3Speed?: number;
+  modernGradientGlowSpeed?: number;
+  modernGradientSphere1HexColor1?: string;
+  modernGradientSphere1HexColor2?: string;
+  modernGradientSphere2HexColor1?: string;
+  modernGradientSphere2HexColor2?: string;
+  modernGradientSphere3HexColor1?: string;
+  modernGradientSphere3HexColor2?: string;
+  modernGradientGlowHexColor?: string;
+
+  animatedGradientSpeed?: number;
+  animatedGradientColor1?: string;
+  animatedGradientColor2?: string;
+  animatedGradientColor3?: string;
+  animatedGradientColor4?: string;
+
+  glassEffectColor?: string;
+  glassEffectAlpha?: number;
+  glassEffectBlur?: number;
+  glassEffectOutlineWidth?: number;
+  glassEffectOutlineColor?: string;
+
+  // Liquid Glass effect properties
+  liquidGlassBlur?: number;
+  liquidGlassRefractionStrength?: number;
+  liquidGlassTintColor?: string;
+  liquidGlassTintOpacity?: number;
+  liquidGlassSpecularIntensity?: number;
+  liquidGlassSaturation?: number;
+  liquidGlassBorderOpacity?: number;
+
+  // Lifted panel effect properties
+  liftedPanelShadowColor1?: string;
+  liftedPanelShadowColor2?: string;
+  liftedPanelBlur?: number;
+  liftedPanelSpread?: number;
+  liftedPanelOffsetY?: number;
+  liftedPanelOffsetX?: number;
+
+  // Sunken panel effect properties
+  sunkenPanelShadowColor1?: string;
+  sunkenPanelShadowColor2?: string;
+  sunkenPanelInset?: number;
+  sunkenPanelBlur?: number;
+
+  // Inner Shadow effect properties
+  innerShadowColor1?: string;
+  innerShadowColor2?: string;
+  innerShadowOffsetX?: number;
+  innerShadowOffsetY?: number;
+  innerShadowBlur?: number;
+
+  // Cropping properties
+  cropTop?: number;
+  cropRight?: number;
+  cropBottom?: number;
+  cropLeft?: number;
+
+  enableClickThrough?: boolean;
+
+  // Perspective properties
+  perspective?: number;
+  rotateX?: number;
+  rotateY?: number;
+  rotateZ?: number;
+
+  // Toggle Slider Specific
+  trackColorOn?: string;
+  trackColorOff?: string;
+  textColorOn?: string;
+  textColorOff?: string;
+  showIcon?: boolean;
+  useLightColorForTrack?: boolean;
+  toggleSliderShowColorPicker?: boolean; // Show color picker on track click (default true if useLightColorForTrack)
+  toggleSliderShowText?: boolean; // Show the name/custom text on the track (default true)
+  /** Reverse the on/off mapping (e.g. covers: slider ON = closed). */
+  toggleSliderInvert?: boolean;
+  knobColorOn?: string;
+  knobColorOff?: string;
+  colorSelectionDuration?: number;
+  additionalEntityIds?: string[];
+
+  // Power Button Specific
+  powerButtonOffColor?: string;
+  powerButtonBorderColorOff?: string;
+  powerButtonShadowColorOff?: string;
+  powerButtonOnColor?: string;
+  powerButtonBorderColorOn?: string;
+  powerButtonGlowColor?: string;
+  powerButtonScaleFactor?: number;
+
+  minValue?: number;
+  maxValue?: number;
+  step?: number;
+  trackColor?: string;
+  barColor?: string;
+  thumbColor?: string;
+  hideThumb?: boolean;
+  /** Invisible touch-only overlay: hides the track/bar/thumb/text in live mode
+   * while keeping the drag interaction — e.g. laid over a Linear Gauge to give
+   * it a touch area. In the editor it still shows a faint outline. */
+  sliderTouchOnly?: boolean;
+  showName?: boolean;
+  showValue?: boolean;
+
+  // Data Source properties for Entity Value
+  valueAttributePath?: string;
+  transforms?: TransformConfig[];
+
+  // Icon Widget Specific
+  iconSourceType?: 'lucide' | 'emoji';
+  emojiCharacter?: string;
+  iconName?: string;
+  iconColor?: string;
+  iconFillColor?: string;
+  iconSize?: number;
+
+  artworkBackgroundEnabled?: boolean;
+  showControls?: boolean;
+  showProgressBar?: boolean;
+  showVolumeControl?: boolean;
+  /** Media player: hide artwork / track text for a controls-only widget. */
+  showMediaArtwork?: boolean;
+  showMediaInfo?: boolean;
+  artworkSize?: number;
+  mediaTitleFontSize?: number;
+  mediaTitleFontFamily?: string;
+  mediaTitleFontWeight?: string;
+  mediaArtistFontSize?: number;
+  mediaArtistFontFamily?: string;
+  mediaArtistFontWeight?: string;
+  mediaAlbumFontSize?: number;
+  mediaAlbumFontFamily?: string;
+  mediaAlbumFontWeight?: string;
+  mediaStateFontSize?: number;
+  mediaStateFontFamily?: string;
+  mediaStateFontWeight?: string;
+  mediaTitleColor?: string;
+  mediaArtistColor?: string;
+  mediaAlbumColor?: string;
+  mediaStateColor?: string;
+  /** Visual layout for the media player widget. */
+  mediaPlayerStyle?: 'classic' | 'spinning' | 'waveform' | 'fullbleed';
+  /** Force the frosted-glass card look (otherwise auto/derived). */
+  mediaGlassEnabled?: boolean;
+  mediaPlayerType?: 'sonos' | 'other';
+
+  unit?: string;
+  segments?: Array<{ color: string; toValue: number }>;
+  needleColor?: string;
+  valueFontSize?: number;
+  unitFontSize?: number;
+  unitFontFamily?: string;
+  unitFontWeight?: string;
+  showMinMaxLabels?: boolean;
+  minMaxLabelFontSize?: number;
+  minMaxLabelFontFamily?: string;
+  minMaxLabelFontWeight?: string;
+  outerRadiusPercentage?: number;
+  innerRadiusPercentage?: number;
+
+  latitude?: number;
+  longitude?: number;
+  weatherLocationId?: string;
+
+  // New properties for CurrentAndForecastWeatherWidget
+  showDayView?: boolean;
+  showForecastView?: boolean;
+  forecastViewMode?: 'daily' | 'hourly';
+  numberOfForecastHours?: number;
+  hourlyTimeFormat?: string; // e.g., 'ha', 'h a', 'HH:mm'
+  dayViewIconSize?: number;
+  dayViewOffsetX?: number;
+  dayViewOffsetY?: number;
+  dayViewDescriptionFontSize?: number;
+  dayViewDescriptionFontWeight?: string;
+  dayViewDescriptionFontFamily?: string;
+  dayViewDescriptionColor?: string;
+  dayViewCurrentTempFontSize?: number;
+  dayViewCurrentTempFontWeight?: string;
+  dayViewCurrentTempFontFamily?: string;
+  dayViewCurrentTempColor?: string;
+  dayViewHighLowFontSize?: number;
+  dayViewHighLowFontWeight?: string;
+  dayViewHighLowFontFamily?: string;
+  dayViewHighLowColor?: string;
+  forecastIconSize?: number;
+  forecastDayAbbrFontSize?: number;
+  forecastDayAbbrFontWeight?: string;
+  forecastDayAbbrFontFamily?: string;
+  forecastDayAbbrColor?: string;
+  forecastHighTempFontSize?: number;
+  forecastHighTempFontWeight?: string;
+  forecastHighTempFontFamily?: string;
+  forecastHighTempColor?: string;
+  forecastLowTempFontSize?: number;
+  forecastLowTempFontWeight?: string;
+  forecastLowTempFontFamily?: string;
+  forecastLowTempColor?: string;
+  forecastLabelOffsetY?: number;
+  forecastTempOffsetY?: number;
+  forecastItemGap?: number;
+
+
+  dayNameFontSize?: number;
+  dayNameFontWeight?: string;
+  tempFontSize?: number;
+  tempFontWeight?: string;
+  barHeight?: number;
+  temperatureUnit?: 'celsius' | 'fahrenheit' | 'both';
+  numberOfDays?: number;
+  weatherIconSetId?: string;
+  barColorColdSet1?: string;
+  barColorHotSet1?: string;
+  barColorColdSet2?: string;
+  barColorHotSet2?: string;
+  colorThresholdTemp?: number;
+  showCurrentTempIndicator?: boolean;
+  currentTempIndicatorSize?: number;
+
+  timeFormat_showHours?: boolean;
+  timeFormat_showMinutes?: boolean;
+  timeFormat_showSeconds?: boolean;
+  timeFormat_is24Hour?: boolean;
+  timeFormat_showAmPm?: boolean;
+  timezone?: string;
+
+  dateFormatString?: string;
+
+  showDescription?: boolean;
+  descriptionFontFamily?: string;
+  descriptionFontSize?: number;
+  descriptionFontWeight?: string;
+  descriptionTextColor?: string;
+  forecastDayOffset?: number; // 0 for current, 1 for tomorrow, etc.
+  showHighTemp?: boolean;
+  showLowTemp?: boolean;
+  showApparentTemp?: boolean;
+  showPrecipitation?: boolean;
+  showWind?: boolean;
+  showDataPointIcons?: boolean;
+
+  sunPathColor?: string;
+  moonPathColor?: string;
+  horizonColor?: string;
+  sunriseIconColor?: string;
+  sunsetIconColor?: string;
+  timeTextColor?: string;
+  fullArcFill?: boolean;
+  arcStrokeWidth?: number;
+
+  onStateColor?: string;
+  expandedHeight?: number;
+  autoCloseDelay?: number;
+  lightMatchColor?: boolean;
+  showBackgroundGlow?: boolean;
+  nameFontFamily?: string;
+  nameFontSize?: number;
+  nameFontWeight?: string;
+  nameTextAlign?: 'left' | 'center' | 'right';
+  roomFontFamily?: string;
+  roomFontSize?: number;
+  roomFontWeight?: string;
+  roomTextAlign?: 'left' | 'center' | 'right';
+  onStateTextColor?: string;
+  offStateTextColor?: string;
+
+  defaultMuted?: boolean;
+  selectedVideoDeviceId?: string;
+  selectedVideoDeviceLabel?: string;
+  selectedAudioDeviceId?: string;
+
+  // WebRTC Widget Specific
+  manualStreamUrl?: string;
+  videoFit?: 'cover' | 'contain' | 'fill' | 'scale-down' | 'none';
+
+  // Color Picker Widget Specific
+  colorPickerLayout?: 'grid' | 'circle' | 'diamond';
+  colorPickerDotSize?: number;
+  colorPickerGap?: number;
+  colorPickerColumns?: number;
+  colorPickerRows?: number;
+  colorPickerEnableColors?: boolean;
+  colorPickerEnableColorTemp?: boolean;
+  colorPickerColors?: string[];
+  colorPickerColorTemps?: number[]; // Kelvin values like [2700, 3000, 4000, 5000, 6500]
+  colorPickerPreset?: 'rainbow' | 'warm' | 'cool' | 'vivid' | 'pastel' | 'custom';
+  colorPickerColorCount?: number; // Number of colors to generate (1-360)
+
+  // Thermostat Widget Specific
+  mainTempFontSize?: number;
+  mainTempFontWeight?: string;
+  targetTempFontSize?: number;
+  targetTempFontWeight?: string;
+  statusFontSize?: number;
+  statusFontWeight?: string;
+  controlIconSize?: number;
+  showFanModeControl?: boolean;
+  showPresetModeControl?: boolean;
+  offColor?: string;
+  idleColor?: string;
+  heatColor?: string;
+  coolColor?: string;
+  fanOnlyColor?: string;
+  otherModeColor?: string;
+
+  // Round Thermostat Specific
+  dialBackgroundColor?: string;
+  dialBorderColor?: string;
+  tickColor?: string;
+  activeTickColor?: string;
+  setpointColor?: string;
+  presetIconColor?: string;
+
+  // Radial Progress Widget
+  progressColor?: string;
+  // trackColor is already defined for slider
+  useSegmentGradient?: boolean;
+  radialDecimalPlaces?: number;
+  centerTextFontSize?: number;
+  centerTextFontFamily?: string;
+  centerTextFontWeight?: string;
+  centerTextColor?: string;
+  unitText?: string;
+  unitTextFontSize?: number;
+  unitTextFontFamily?: string;
+  unitTextFontWeight?: string;
+  unitTextColor?: string;
+  strokeWidthPercentage?: number;
+  labelOffsetPercentageY?: number;
+  labelOffsetPercentageX?: number;
+
+  // Multi-Line Chart / HA History Line Chart
+  entityConfigs?: Array<{
+    entityId?: string;
+    attribute?: string;
+    color?: string;
+    name?: string;
+    areaColor1?: string;
+    areaColor2?: string;
+    areaOpacity?: number;
+    labelX?: number; // 0-100%
+    labelY?: number; // 0-100%
+    labelFontSize?: number;
+    labelFontFamily?: string;
+    labelFontWeight?: string;
+    valueFontSize?: number;
+    valueFontFamily?: string;
+    valueFontWeight?: string;
+    labelAlignment?: 'left' | 'center' | 'right';
+    showLabel?: boolean;
+    // Animation Props
+    showDot?: boolean;
+    dotColor?: string;
+    dotSize?: number;
+    dotSpeed?: number; // seconds
+    showScan?: boolean;
+    scanSpeed?: number; // seconds
+    // Current Dot Props (Head)
+    showCurrentDot?: boolean;
+    currentDotColor?: string;
+    currentDotSize?: number;
+    pulseCurrentDot?: boolean;
+    // Series-specific Graph Options
+    timeRangeHours?: number;
+    strokeWidth?: number;
+    smoothingPeriodMinutes?: number;
+    curveType?: 'linear' | 'monotone' | 'step';
+    animateValue?: boolean;
+    valueColorIncreasing?: string;
+    valueColorDecreasing?: string;
+  }>;
+  timeRangeHours?: number;
+  chartStrokeWidth?: number;
+  showLegend?: boolean;
+  showXAxis?: boolean;
+  showYAxis?: boolean;
+  showGrid?: boolean;
+  xAxisTickFormat?: string;
+  yAxisLabel?: string;
+  yAxisDomain?: [number | 'auto', number | 'auto'];
+  noAttributes?: boolean;
+  significantChangesOnly?: boolean;
+  chartDisplayType?: 'line' | 'area';
+  chartLineType?: 'linear' | 'monotone' | 'step';
+  chartAreaColor1?: string;
+  chartAreaColor2?: string;
+  chartAreaOpacity?: number;
+  smoothingPeriodMinutes?: number;
+
+  // Button widget face and label. All optional: a widget without them renders
+  // exactly as before (text face, custom/friendly-name label).
+  /** What fills the button: its text (default) or a live picture from an entity. */
+  buttonFace?: 'text' | 'image';
+  /** Entity whose picture is the face — an HA `image.` entity (e.g. a Bitfocus
+   * Companion button face, which redraws live), or anything with entity_picture. */
+  buttonImageEntityId?: string;
+  buttonImageFit?: 'contain' | 'cover';
+  /** Draw the label over the image as well (off: the picture carries the text). */
+  buttonImageShowText?: boolean;
+  /** Outline around an image face, so a dark picture on a dark dashboard still reads as a button. Off by default. */
+  buttonImageBorderEnabled?: boolean;
+  buttonImageBorderColor?: string;
+  buttonImageBorderWidth?: number;
+  /** Where the label comes from: the Button Text box (default) or an entity attribute. */
+  buttonTextSource?: 'custom' | 'attribute';
+  buttonTextEntityId?: string;
+  buttonTextAttributePath?: string;
+
+  // Action properties - Single action (used by Button, Image, etc.)
+  buttonActionType?: 'serviceCall' | 'navigateToDashboard' | 'toggleWidgetProperties' | 'goToPage' | 'toggleWidgetVisibility' | 'flipWidget' | 'startCountdown' | 'multiAction';
+  /** Latching buttons cycle through states on tap instead of firing one action. */
+  buttonMode?: 'momentary' | 'latch';
+  /** Optional HA sync: the active state follows this entity/attribute via the
+   * states' matchValue fields (taps still advance + run actions). */
+  buttonLatchEntityId?: string;
+  buttonLatchAttributePath?: string;
+  buttonLatchStateConfigs?: Array<{
+    id: string;
+    label?: string;          // editor name ("On", "Speed 2")
+    buttonText?: string;     // shown while this state is active
+    backgroundColor?: string;
+    textColor?: string;
+    /** Entity value that makes this state active (with buttonLatchEntityId). */
+    matchValue?: string;
+    actions?: VisualBoxAction[]; // run when ENTERING this state
+  }>;
+  /** multiAction: ordered steps (any action kind + wait pauses) run on tap. */
+  widgetActions?: VisualBoxAction[];
+  /** Toggle slider: action sequences fired when the switch is flicked on/off
+   * (run alongside the entity toggle itself). */
+  toggleOnActions?: VisualBoxAction[];
+  toggleOffActions?: VisualBoxAction[];
+  /** goToPage action target: 1-based page number, or relative next/prev. */
+  targetPage?: number | 'next' | 'prev';
+  targetDashboardId?: string;
+  navigateToFullScreen?: boolean;
+  serviceDomain?: string;
+  serviceName?: string;
+  serviceTargetEntityId?: string;
+  serviceData?: string;
+  actionToggleTargets?: ActionToggleTarget[]; // used by button, image, visual box
+  actionToggleType?: 'manual' | 'swap'; // used by button, image, visual box
+  // toggleWidgetVisibility action: show/hide/toggle another widget by id, with
+  // an optional auto-hide countdown after it becomes visible.
+  visibilityTargetWidgetId?: string;
+  visibilityMode?: 'toggle' | 'show' | 'hide';
+  visibilityAutoHideSeconds?: number;
+  // flipWidget action: trigger a target Flip widget to advance, optionally
+  // flipping back to its first view after N seconds.
+  flipTargetWidgetId?: string;
+  flipBackSeconds?: number;
+  /** Where the flip goes: next (default), prev, or a specific 0-based view index. */
+  flipTargetView?: number | 'next' | 'prev';
+
+  /** When true, this widget is hidden on the live dashboard until an action
+   * reveals it (still visible in the editor). Pairs with toggleWidgetVisibility. */
+  startHidden?: boolean;
+
+  // Weather widgets: data source. 'dashable' = Dashable's internet lookup
+  // (locations from user settings / manual lat+lon — NOT available in the HA
+  // panel). 'ha' = a Home Assistant weather entity via weather.get_forecasts,
+  // which renders identically in the app and the panel.
+  weatherSource?: 'dashable' | 'ha';
+  weatherEntityId?: string;
+  /** Embedded copy of the selected custom icon set (id/baseUrl/mappings), so
+   * the HA panel — which has no access to Dashable user settings — can render
+   * it. Stamped whenever weatherIconSetId is chosen in the editor. */
+  weatherIconSetData?: import('./weather').WeatherIconSet;
+
+  // Depth effect (visionOS-style): carve the widget into the canvas or lift it
+  // above. Rendered by WidgetDepthLayer as companion layers around any widget.
+  depthEffect?: 'none' | 'recessed' | 'raised';
+  /** 0–100 strength of the shadows/highlights (default 50). */
+  depthIntensity?: number;
+  /** Recessed only: bezel wall thickness in px (default 10). */
+  depthBezel?: number;
+  /** Recessed only: bezel color; defaults to the widget's background color
+   * (color-matched walls), falling back to translucent shading. */
+  depthFrameColor?: string;
+
+  // Action properties - Multi action (Visual Box)
+  visualBoxActions?: VisualBoxAction[];
+  visualBoxShape?: 'rectangle' | 'hexagon' | 'octagon' | 'triangle' | 'circle' | 'star' | 'heart' | 'message' | 'cross';
+
+  // Multi-View Config
+  views?: WidgetView[];
+  currentViewIndex?: number; // Persisted state of which view is active
+
+  // Legacy Flip Widget Specific (Deprecated but kept for migration)
+  flipBackChildWidgetIds?: string[];
+  flipState?: 'front' | 'back'; // Preview state
+  flipTrigger?: 'click' | 'manual';
+  flipAutoReturn?: boolean;
+  flipAutoReturnDelay?: number;
+  flipBackWidth?: number;
+  flipBackHeight?: number;
+  enableFlipResizing?: boolean;
+  flipAnimationType?: 'standard' | 'infinite-flip' | 'flip-horizontal' | 'flip-vertical' | 'fade' | 'slide' | 'cube' | 'elastic-snap' | 'glitch' | 'push-slide'; // Added new types
+  flipDirection?: 'right' | 'left' | 'up' | 'down';
+  flipClipOverflow?: boolean;
+  flipHideBackfaces?: boolean;
+  flipOpacity?: number; // 0-100
+  flipAutoFlip?: boolean;
+  flipAutoFlipDelay?: number; // seconds
+  flipEndBehavior?: 'loop' | 'reverse' | 'continuous'; // loop (rewind), reverse (ping-pong), continuous (infinite deck)
+  flipActiveViewEntityId?: string;
+  flipAutoPlayPauseOnInteraction?: boolean;
+  flipAutoPlayPauseDuration?: number; // seconds
+
+  // Label Visual Box Specific
+  labelVisualBoxSelectedLabels?: string[]; // IDs of selected labels
+  labelVisualBoxItemWidth?: number;
+  labelVisualBoxItemHeight?: number;
+  labelVisualBoxItemWidthOn?: number; // Optional width when active
+  labelVisualBoxItemHeightOn?: number; // Optional height when active
+  labelVisualBoxItemWidthOff?: number; // Optional width when inactive
+  labelVisualBoxItemHeightOff?: number; // Optional height when inactive
+  labelVisualBoxGap?: number;
+
+  labelVisualBoxShowName?: boolean;
+  labelVisualBoxNameHideOn?: boolean;
+  labelVisualBoxNameHideOff?: boolean;
+  labelVisualBoxNameFontSize?: number;
+  labelVisualBoxNameFontFamily?: string;
+  labelVisualBoxNameFontWeight?: string;
+  labelVisualBoxNameTextAlign?: 'left' | 'center' | 'right';
+  labelVisualBoxNameColor?: string;
+  labelVisualBoxNameOnColor?: string;
+  labelVisualBoxNameOffColor?: string;
+  labelVisualBoxNameZIndex?: number;
+  labelVisualBoxNameWrap?: boolean;
+  labelVisualBoxNameMaxLines?: number;
+
+  labelVisualBoxShowState?: boolean;
+  labelVisualBoxStateHideOn?: boolean;
+  labelVisualBoxStateHideOff?: boolean;
+  labelVisualBoxStateFontSize?: number;
+  labelVisualBoxStateFontFamily?: string;
+  labelVisualBoxStateFontWeight?: string;
+  labelVisualBoxStateTextAlign?: 'left' | 'center' | 'right';
+  labelVisualBoxStateColor?: string;
+  labelVisualBoxStateOnColor?: string;
+  labelVisualBoxStateOffColor?: string;
+  labelVisualBoxStateZIndex?: number;
+  labelVisualBoxStateWrap?: boolean;
+  labelVisualBoxStateMaxLines?: number;
+
+  labelVisualBoxShowIcon?: boolean;
+  labelVisualBoxIconHideOn?: boolean;
+  labelVisualBoxIconHideOff?: boolean;
+  labelVisualBoxIconHideDefault?: boolean;
+  labelVisualBoxIconSize?: number;
+
+  // Item Level Visibility
+  labelVisualBoxItemHideOn?: boolean;
+  labelVisualBoxItemHideOff?: boolean;
+  labelVisualBoxItemHideDefault?: boolean;
+  labelVisualBoxItemAutoWidthDefault?: boolean;
+  labelVisualBoxItemAutoWidthOn?: boolean;
+  labelVisualBoxItemAutoWidthOff?: boolean;
+
+  labelVisualBoxNameHideDefault?: boolean;
+  labelVisualBoxStateHideDefault?: boolean;
+  labelVisualBoxIconColor?: string;
+  labelVisualBoxIconZIndex?: number;
+
+  // Smart Group (Repeater) Config
+  smartGroupConfig?: {
+    source: {
+      labels?: string[];
+      areas?: string[];
+      domains?: string[];
+      includeEntities?: string[];
+      excludeEntities?: string[];
+    };
+    templateWidgetId?: string; // The widget ID to use as a template
+    templateConfig?: Partial<WidgetConfig>; // The captured config of the template
+    /** Multi-widget template (a group composition). Ids are template-internal;
+     *  instancing remaps them per matched entity, rebinding every widget that
+     *  carries an entityId. Takes precedence over templateConfig when set. */
+    templateWidgets?: WidgetConfig[];
+    /** Only show entities whose state/attribute passes this test — the list
+     * grows and shrinks live (e.g. batteries below 60%). */
+    valueFilter?: {
+      attributePath?: string; // 'state' (default) or 'attributes.x'
+      operator: 'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte' | 'includes' | 'not_includes';
+      value?: string;
+    };
+    /** Live ordering — numeric-aware when values parse as numbers. */
+    sort?: {
+      by: 'state' | 'name' | 'entityId';
+      attributePath?: string; // used when by === 'state' to sort by an attribute instead
+      direction?: 'asc' | 'desc';
+    };
+    layout?: {
+      type: 'grid' | 'list' | 'flex';
+      direction?: 'row' | 'column';
+      wrap?: boolean;
+      gap?: number;
+      itemWidth?: number; // Fixed width per item
+      itemHeight?: number; // Fixed height per item
+      justifyContent?: 'flex-start' | 'center' | 'flex-end' | 'space-between' | 'space-around';
+      alignItems?: 'flex-start' | 'center' | 'flex-end' | 'stretch';
+    };
+  };
+
+  buttonText?: string;
+  buttonStyle?: 'default' | 'frutiger' | 'lifted' | 'minimal' | 'outline' | 'pill' | 'glass' | 'neumorphic' | 'retro' | 'cyberpunk' | 'ios' | 'neon' | 'gradient-flow';
+  conditionalStylingEnabled?: boolean;
+  conditionalStylingConfigs?: ConditionConfig[];
+  // Frutiger button style
+  frutigerTopColor?: string;
+  frutigerBottomColor?: string;
+  frutigerInnerTopColor?: string;
+  frutigerInnerBottomColor?: string;
+  frutigerTextShadowColor?: string;
+  // Lifted button style
+  liftedInnerColor?: string;
+  liftedOuterColor?: string;
+  liftedGlowInnerColor?: string;
+  liftedGlowOuterColor?: string;
+  liftedTextShadowColor?: string;
+
+  // Countdown Widget Specific
+  // --- Energy flow widget ---
+  /** Grid power: single entity (+import / -export) or an import/export pair. */
+  energyGridPowerEntity?: string;
+  energyGridImportEntity?: string;
+  energyGridExportEntity?: string;
+  energyGridInvert?: boolean;
+  energySolarPowerEntity?: string;
+  /** Battery power (+discharge / -charge by default; invert if flipped). */
+  energyBatteryPowerEntity?: string;
+  energyBatteryInvert?: boolean;
+  energyBatterySocEntity?: string;
+  /** Optional measured home load; otherwise computed from the other flows. */
+  energyHomePowerEntity?: string;
+  /** Daily totals strip (all optional). */
+  energySolarTodayEntity?: string;
+  energyImportTodayEntity?: string;
+  energyExportTodayEntity?: string;
+  energyCostTodayEntity?: string;
+  energyCurrencySymbol?: string;
+  energyShowTotals?: boolean;
+  /** Node colors. */
+  energySolarColor?: string;
+  energyGridColor?: string;
+  energyBatteryColor?: string;
+  energyHomeColor?: string;
+  /** 0-100 animation speed scale (50 = baseline). */
+  energyFlowSpeed?: number;
+  /** Your system's max power in kW (default 10) — flow speed maps to the
+   * fraction of this, so pulses are meaningful relative to YOUR home. */
+  energyMaxPowerKw?: number;
+  energyShowLabels?: boolean;
+
+  // --- Entity Value sparkline ---
+  sparklineEnabled?: boolean;
+  sparklineHours?: number;   // default 24
+  sparklineColor?: string;   // default: the widget's text color
+  /** Hide the value text — the widget IS the sparkline (pair with a separate
+   * Entity Value elsewhere for the number). */
+  sparklineOnly?: boolean;
+  /** Height as % of the widget (default 38; sparklineOnly defaults to 100). */
+  sparklineHeightPct?: number;
+
+  // --- To-do list widget ---
+  todoShowCompleted?: boolean;   // default true
+  todoAllowAdd?: boolean;        // default true
+  todoShowClearCompleted?: boolean; // default true
+  todoAccentColor?: string;
+  /** 'chalk' = hand-drawn box + wavy cross-out; 'none' = tap the text to cross it out. */
+  todoCheckStyle?: 'circle' | 'square' | 'chalk' | 'none';
+
+  // --- Keypad widget ---
+  /** 'unlock' checks a local code and runs keypadSuccessActions; 'alarm'
+   * drives an alarm_control_panel entity (arm/disarm with the entered code). */
+  keypadMode?: 'unlock' | 'alarm';
+  /** Unlock mode: accepted code(s), comma-separated. Stored in the dashboard
+   * config — convenience lock for kiosks, not high security. */
+  keypadCode?: string;
+  keypadSuccessActions?: VisualBoxAction[];
+  /** Alarm mode: show the entity's state line above the dots (default true). */
+  keypadShowState?: boolean;
+  /** 'auto' unlocks the moment the code matches (and fails once the entry
+   * exceeds the longest code); 'enter' requires the ✓ key — type any length,
+   * evaluated only on submit. */
+  keypadSubmitMode?: 'auto' | 'enter';
+  /** Unlock mode: wrong attempts before a temporary lockout (0/unset = off). */
+  keypadMaxAttempts?: number;
+  keypadLockoutSeconds?: number; // default 30
+  keypadPromptText?: string;     // default "Enter code"
+  keypadErrorText?: string;      // default "Wrong code"
+  keypadMessageSize?: number;    // px, default 11
+  keypadButtonShape?: 'circle' | 'rounded';
+  keypadButtonStyle?: 'flat' | 'lifted';
+  keypadButtonColor?: string;
+  keypadButtonTextColor?: string;
+  keypadAccentColor?: string;
+
+  // --- Select (dropdown) widget ---
+  /** Show the entity's friendly name above the dropdown. */
+  selectShowLabel?: boolean;
+
+  // --- Entity table widget ---
+  /** Explicit rows (wins over filters when non-empty). */
+  tableEntityIds?: string[];
+  /** Comma-separated domains, e.g. "sensor,binary_sensor". */
+  tableDomainFilter?: string;
+  /** Substring match on friendly name or entity id. */
+  tableNameFilter?: string;
+  tableColumns?: Array<{
+    id: string;
+    kind: 'name' | 'state' | 'attribute' | 'lastChanged' | 'dot';
+    attributePath?: string; // kind 'attribute'
+    label?: string;         // header text override
+    align?: 'left' | 'center' | 'right';
+    width?: number;         // px; unset = flexible
+    /** Display transform for the cell text (dates prettified, casing, rounding). */
+    transform?: 'none' | 'uppercase' | 'lowercase' | 'capitalize' | 'date' | 'time' | 'datetime' | 'relative' | 'round0' | 'round1' | 'round2';
+    /** Per-column typography overrides — unset fields fall back to the widget font. */
+    fontFamily?: string;
+    fontSize?: number;
+    fontWeight?: string;
+    textColor?: string;
+  }>;
+  tableSortBy?: 'name' | 'state' | 'lastChanged';
+  tableSortDir?: 'asc' | 'desc';
+  tableShowHeader?: boolean;
+  tableZebra?: boolean;
+  tableRowPaddingY?: number;
+  tableMaxRows?: number;
+  tableShowUnit?: boolean;
+  tableRowAction?: 'none' | 'toggle';
+  /** On-widget scroll buttons for touch panels. 'full' adds to-top/to-bottom. */
+  tableScrollButtons?: 'none' | 'updown' | 'full';
+  tableScrollButtonPosition?: 'right' | 'left';
+  /** Row coloring: every matching condition applies (later wins), evaluated
+   * against each row's own entity. */
+  tableRowConditions?: Array<{
+    id: string;
+    attributePath?: string;
+    operator?: 'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte' | 'includes' | 'not_includes' | 'is_null' | 'is_not_null';
+    value?: string;
+    textColor?: string;
+    backgroundColor?: string;
+  }>;
+
+  countdownDataSourceType?: 'manual' | 'entity' | 'triggered';
+  /** Triggered countdowns: hide the widget again ~3s after reaching zero (default true). */
+  countdownTriggeredAutoHide?: boolean;
+  /** Show nothing at completion (no message). */
+  countdownCompletionBlank?: boolean;
+  /** startCountdown action (single-action form): target countdown widget + duration. */
+  countdownTargetWidgetId?: string;
+  countdownDurationSeconds?: number;
+  countdownTarget?: string; // ISO string for the target date/time
+  countdownMode?: 'countdown' | 'countup'; // Mode of operation
+  countdownUnits?: Array<'years' | 'months' | 'days' | 'hours' | 'minutes' | 'milliseconds'>; // Units to display
+  yearsSuffix?: string;
+  yearsWidth?: number;
+  monthsSuffix?: string;
+  monthsWidth?: number;
+  daysSuffix?: string;
+  daysWidth?: number;
+  hoursSuffix?: string;
+  hoursWidth?: number;
+  minutesSuffix?: string;
+  minutesWidth?: number;
+  secondsSuffix?: string;
+  secondsWidth?: number;
+  millisecondsSuffix?: string;
+  millisecondsWidth?: number;
+  countdownCompletionMessage?: string; // Message to show on completion
+  countdownCompletionAction?: 'none' | 'serviceCall' | 'navigateToDashboard';
+  /** Full multi-step completion sequence (same editor as buttons/keypad).
+   *  When set, it replaces the legacy single countdownCompletionAction. */
+  countdownCompletionActions?: VisualBoxAction[];
+  countdownCompletionServiceDomain?: string;
+  countdownCompletionServiceName?: string;
+  countdownCompletionServiceData?: string; // JSON string
+  countdownCompletionTargetDashboardId?: string;
+
+  // Agenda Widget Specific
+  calendarEntityId?: string;
+  /** Timeline awareness: a "now" divider line at the current time's position
+   *  in the list, plus distinct styling for past / in-progress events. */
+  agendaShowNowLine?: boolean;
+  agendaNowLineColor?: string;        // default #ef4444
+  agendaNowLineShowTime?: boolean;    // clock label on the line (default true)
+  agendaPastStyle?: 'normal' | 'dim' | 'strike' | 'dimStrike' | 'hide';
+  agendaPastOpacity?: number;         // 10–100, for the dim modes (default 45)
+  agendaCurrentStyle?: 'normal' | 'tint' | 'outline';
+  agendaCurrentColor?: string;        // highlight + dot color (default primary)
+  agendaCurrentBadge?: boolean;       // "NOW" pill on the in-progress event
+  agendaDaysToFetch?: number;
+  agendaRefreshInterval?: number;
+  eventTimeFormat?: string;
+  allDayEventTimeFormat?: string;
+  headerText?: string;
+  upcomingEventsText?: string;
+  headerTitleColor?: string;
+  headerCopyColor?: string;
+  planBgColor1?: string;
+  planBgColor2?: string;
+  planTitleColor?: string;
+  planDateColor?: string;
+  planTransparentBackground?: boolean;
+  planNoBorder?: boolean;
+  eventsTitleColor?: string;
+  eventTimeColor?: string;
+  eventSummaryColor?: string;
+  eventHoverBgColor1?: string;
+  eventHoverBgColor2?: string;
+  eventHoverTextColor?: string;
+  activeDotColor?: string;
+  inactiveDotColor?: string;
+  headerTitleFontSize?: number;
+  headerTitleFontWeight?: string;
+  headerTitleFontFamily?: string;
+  headerCopyFontSize?: number;
+  headerCopyFontWeight?: string;
+  planTitleFontSize?: number;
+  planTitleFontWeight?: string;
+  planDateFontSize?: number;
+  planDateFontWeight?: string;
+  planDateFontFamily?: string;
+  eventsTitleFontSize?: number;
+  eventsTitleFontWeight?: string;
+  eventTimeFontSize?: number;
+  eventTimeFontWeight?: string;
+  eventTimeFontFamily?: string;
+  eventSummaryFontSize?: number;
+  eventSummaryFontWeight?: string;
+  eventSummaryFontFamily?: string;
+
+  // Analog Clock Widget Specific
+  centerDialBackgroundColor?: string;
+  // dialBorderColor?: string; // Duplicate of property in Thermostat section
+  hourHandColor?: string;
+  minuteHandColor?: string;
+  secondHandColor?: string;
+
+  // Connection Monitor Widget Specific
+  connectionType?: 'ha';
+  connectionId?: string;
+  connectedColor?: string;
+  connectingColor?: string;
+  disconnectedColor?: string;
+
+  // Calendar Widget Specific
+  showMonth?: boolean;
+  showDayHeaders?: boolean;
+  monthFontFamily?: string;
+  monthFontSize?: number;
+  monthFontWeight?: string;
+  monthColor?: string;
+  dayHeaderFontFamily?: string;
+  dayHeaderFontSize?: number;
+  dayHeaderFontWeight?: string;
+  dayHeaderColor?: string;
+  dayNumberFontFamily?: string;
+  dayNumberFontSize?: number;
+  dayNumberFontWeight?: string;
+  dayNumberColor?: string;
+  currentDayBackgroundColor?: string;
+  currentDayTextColor?: string;
+
+  // Ring Clock Widget Specific
+  ringClockDefaultState?: 'on' | 'off';
+  ringClockOnTextColor?: string;
+  ringClockOnTextShadow?: string;
+  ringClockOffTextColor?: string;
+  ringClockOffTextShadow?: string;
+  ringColor?: string;
+  activeRingColor?: string;
+  ringClockGlowColor?: string;
+  ringClockShowDate?: boolean;
+  ringClockDayOfWeekFormat?: string;
+  ringClockMonthFormat?: string;
+  ringClockDayOfMonthFormat?: string;
+  ringClockDayOfWeekFontFamily?: string;
+  ringClockDayOfWeekFontSize?: number;
+  ringClockDayOfWeekFontWeight?: string;
+  ringClockDayOfWeekColor?: string;
+  ringClockMonthFontFamily?: string;
+  ringClockMonthFontSize?: number;
+  ringClockMonthFontWeight?: string;
+  ringClockMonthColor?: string;
+  ringClockDayOfMonthFontFamily?: string;
+  ringClockDayOfMonthFontSize?: number;
+  ringClockDayOfMonthFontWeight?: string;
+  ringClockDayOfMonthColor?: string;
+
+  // Split Flap Display Specific
+  splitFlapCharsPerLine?: number;
+  splitFlapNumLines?: number;
+  splitFlapFlipSpeed?: number;
+  splitFlapCharSet?: 'full' | 'alpha' | 'numeric';
+  splitFlapTextColor?: string;
+  splitFlapBackgroundColor?: string;
+  splitFlapBorderColor?: string;
+  splitFlapBorderWidth?: number;
+
+  // Media Preset Widget Specific
+  numButtons?: number;
+  buttonHeight?: number;
+  buttonMaxWidth?: number;
+  buttonGap?: number;
+  buttonAlignment?: 'left' | 'center' | 'right';
+  buttonsPerLine?: number;
+  numRows?: number;
+  buttonConfigs?: MediaPresetButtonConfig[];
+  buttonMasterBorderRadiusTopLeft?: number;
+  buttonMasterBorderRadiusTopRight?: number;
+  buttonMasterBorderRadiusBottomLeft?: number;
+  buttonMasterBorderRadiusBottomRight?: number;
+
+  // Multi-Select Toggle Specific
+  multiSelectOrientation?: 'horizontal' | 'vertical';
+  multiSelectTrackColor?: string;
+  multiSelectThumbColor?: string;
+  multiSelectTextColor?: string;
+  multiSelectActiveTextColor?: string;
+  multiSelectCaseTransform?: 'none' | 'uppercase' | 'lowercase';
+  multiSelectThumbShadowColor?: string;
+  multiSelectThumbShadowOffsetX?: number;
+  multiSelectThumbShadowOffsetY?: number;
+  multiSelectThumbShadowBlur?: number;
+  multiSelectThumbShadowSpread?: number;
+  multiSelectFriendlyNames?: Record<string, string>; // Maps raw option value → friendly display name
+  widgetShadowColor?: string;
+  widgetShadowOffsetX?: number;
+  widgetShadowOffsetY?: number;
+  widgetShadowBlur?: number;
+  widgetShadowSpread?: number;
+
+  // Vector Drawing Widget
+  svgPath?: string;
+  fillColor?: string;
+  strokeColor?: string;
+  strokeWidth?: number;
+  pathSmoothing?: boolean;
+
+
+  // Last known stream res for camera widgets
+  lastKnownStreamWidth?: number;
+  lastKnownStreamHeight?: number;
+
+  // Historical Ticker Widget
+  historyEntityConfigs?: Array<{
+    entityId: string;
+    attributePath: string;
+    name: string;
+    stripHtml?: boolean;
+    /** Only log changes TO these values (comma-separated, e.g. "on" for
+     * motion sensors — skips the noisy return-to-off events). Empty = all. */
+    onlyValues?: string;
+    /** Text logged instead of the raw value (e.g. "Motion detected"). */
+    displayText?: string;
+    /** Template combining fields: {state} or {attribute_name} placeholders,
+     * e.g. "{media_title} \u2014 {media_artist}". Overrides displayText. */
+    displayTemplate?: string;
+    // New Feed Name Styling
+    feedNameColor?: string;
+    feedNameFontFamily?: string;
+    feedNameFontSize?: number;
+    feedNameFontWeight?: string;
+    feedNameBackgroundColor?: string;
+  }>;
+  historyShowName?: boolean;
+  historyShowTimestamp?: boolean;
+  /** Feed-mode row styling ('transparent' background turns the pill off). */
+  historyItemBackgroundColor?: string;
+  historyItemRadius?: number;
+  historyItemPaddingX?: number;
+  historyItemPaddingY?: number;
+  historyFeedItemSpacing?: number;
+  historyMaxItems?: number;
+  historyMaxAgeMinutes?: number;
+  /** 'feed' = multi-item event log: newest slides in at the top, older rows
+   * push down and clip at the container edge — an on-screen event history. */
+  historyDisplayMode?: 'ticker-left' | 'ticker-right' | 'fade' | 'slide-up' | 'slide-down' | 'slide-left' | 'slide-right' | 'feed';
+  historyItemDisplayDuration?: number;
+  historyItemTransitionDuration?: number;
+  historyItemGap?: number;
+  historyItemSeparator?: string;
+  historyTimestampFormat?: string;
+  historyTickerSpeed?: number;
+
+  // Audio Notification Config
+  audioConfig?: AudioConfig;
+
+  // Placeholder Widget Conditional Action
+  placeholderActions?: PlaceholderAction[];
+
+  // Stage widget: a fixed rect whose occupants are chosen at RENDER time from
+  // a roster of member groups by rules + priority. Members' configs are never
+  // mutated (unlike the legacy placeholder) — the stage projects them.
+  stageMembers?: StageMember[];
+  /** 'auto' adapts to the active count (1=full, 2=split, 3=hero+2, 4=grid).
+   * 'hero' gives the highest-priority member the big slot at any count.
+   * 'custom' uses stageSlots: numbered zones filled in priority order
+   * (slot 1 = highest effective priority). */
+  stageLayout?: 'auto' | 'hero' | 'single' | 'split-h' | 'split-v' | 'grid' | 'custom';
+  /** Custom layout zones (stage-relative px), in fill order: slot 1 first.
+   * Alignment controls where a member sits inside its slot when aspect
+   * ratios differ (fit mode leaves space). */
+  stageSlots?: Array<{
+    id: string;
+    x: number; y: number; width: number; height: number;
+    hAlign?: 'left' | 'center' | 'right';
+    vAlign?: 'top' | 'middle' | 'bottom';
+    /** Keep this slot's aspect ratio while drag-resizing (set automatically
+     * for slots created from a member's dimensions). */
+    lockAspect?: boolean;
+  }>;
+  stageGap?: number;
+  stageTransitionMs?: number;
+  /** 'fit' letterboxes members (whole widget visible); 'fill' scales to cover
+   * the slot for a uniform tiled look (edges may crop). */
+  stageMemberFit?: 'fit' | 'fill';
+
+  // Web Snippet Widget
+  url?: string;
+  preloadUrl?: string;
+  refreshIntervalMinutes?: number;
+  preloadDelaySeconds?: number;
+  proxyType?: 'none' | 'web' | 'media';
+
+
+  [key: string]: any;
+}
+
+export interface DashboardConfig {
+  id: string;
+  name: string;
+  width: number | null;
+  height: number | null;
+  /** Horizontal springboard pages: the logical canvas is width × pageCount and
+   * the runtime shows one page at a time, snapping between them via go-to-page
+   * actions. Only meaningful on fixed-size dashboards. Default 1. */
+  pageCount?: number | null;
+  widgets: WidgetConfig[];
+  dashboardBackgroundColor?: string | null;
+  enableFloatingDotsEffect?: boolean;
+  enableModernGradientEffect?: boolean;
+  enableAnimatedGradientEffect?: boolean;
+  // New animated background system (takes precedence over the legacy booleans
+  // above when set): effect id + colours/density/speed/opacity/size options.
+  backgroundEffect?: import('@/lib/backgroundEffects').BackgroundEffectConfig | null;
+  /** Conditional background effects: first matching rule overrides
+   * backgroundEffect ({type:'none'} = force off). */
+  backgroundEffectConditions?: Array<{
+    id: string;
+    entityId?: string;
+    attributePath?: string;
+    operator?: string;
+    value?: string;
+    effect: import('@/lib/backgroundEffects').BackgroundEffectConfig;
+  }>;
+  refreshConfig?: RefreshConfig;
+
+  floatingDotsAnimationSpeed1?: number;
+  floatingDotsAnimationSpeed2?: number;
+
+  modernGradientSphere1Speed?: number;
+  modernGradientSphere2Speed?: number;
+  modernGradientSphere3Speed?: number;
+  modernGradientGlowSpeed?: number;
+  modernGradientSphere1HexColor1?: string;
+  modernGradientSphere1HexColor2?: string;
+  modernGradientSphere2HexColor1?: string;
+  modernGradientSphere2HexColor2?: string;
+  modernGradientSphere3HexColor1?: string;
+  modernGradientSphere3HexColor2?: string;
+  modernGradientGlowHexColor?: string;
+
+  animatedGradientSpeed?: number;
+  animatedGradientColor1?: string;
+  animatedGradientColor2?: string;
+  animatedGradientColor3?: string;
+  animatedGradientColor4?: string;
+
+  transitionDurationMs?: number;
+  /** "Virtual" media players: a physical speaker that shows up as two entities
+   * (its native integration + Music Assistant). Widgets can target a pair via
+   * entityId "pair:<id>" and Dashable resolves the active source. */
+  mediaDevicePairs?: MediaDevicePair[];
+  conditionalNavConfig?: ConditionalNavigationConfig;
+  /** Kiosk lock: with these on, view mode refuses Escape-to-edit (web) and
+   * hides the panel toolbar (HACS) until an "Unlock kiosk controls" action —
+   * typically a keypad's success action — temporarily unlocks them. */
+  kioskLockEscape?: boolean;
+  kioskLockPanelToolbar?: boolean;
+  conditionalVisibilityConfig?: ConditionalVisibilityConfig;
+  thumbnailUrl?: string;
+  needsThumbnailUpdate?: boolean;
+  createdAt?: any;
+}
+
+export interface WidgetMetadata {
+  id: string; // matches widget.type
+  description: string;
+  imageUrl: string;
+  documentation?: string;
+}
+
+// New type for saved widget templates
+export interface SavedWidgetConfig {
+  id: string; // Document ID in Firestore
+  name: string; // User-defined template name
+  description?: string;
+  previewImage?: string;
+  widgets: WidgetConfig[]; // Array containing the widget and its children (if a group)
+  createdAt: Timestamp;
+  /** Set when an existing template is overwritten via "Save to existing". */
+  updatedAt?: Timestamp;
+}

@@ -1,0 +1,14 @@
+/* The viewer runs inside its own iframe (panel_custom embed_iframe: true),
+   so importing the app's global stylesheet — Tailwind, CSS variables, widget
+   keyframes — is fully contained and cannot bleed into HA's UI. */
+@import '../../src/app/globals.css';
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: hsl(var(--background));
+}
+
+@keyframes dashable-spin { to { transform: rotate(360deg); } }
+.spin { animation: dashable-spin 1s linear infinite; }

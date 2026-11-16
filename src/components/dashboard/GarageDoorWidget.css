@@ -1,0 +1,39 @@
+/* src/components/dashboard/GarageDoorWidget.css */
+.garage-door-svg {
+  /* Default transition duration, can be overridden by inline style */
+  --door-animation-duration: 2s;
+}
+
+.garage-door-svg .panel {
+  fill: #555;
+  stroke: #333;
+  stroke-width: 1;
+}
+
+.garage-door-svg .glass {
+  fill: url(#glassGradient);
+  stroke: #444;
+  stroke-width: 1;
+}
+
+.garage-door-svg .door {
+  transform-box: fill-box;
+  transform-origin: bottom;
+  transition: transform var(--door-animation-duration) ease-in-out;
+}
+
+/* Closed state */
+.garage-door-svg.closed .door {
+  transform: translateY(0);
+  opacity: 1;
+  transition-delay: 0s; /* Opacity changes instantly when closing */
+}
+
+/* Open state */
+.garage-door-svg.open .door {
+  transform: translateY(-100%);
+  opacity: 0;
+  transition-property: transform, opacity;
+  transition-duration: var(--door-animation-duration), 0.1s; /* Opacity fades fast */
+  transition-delay: 0s, var(--door-animation-duration); /* Delay opacity fade until transform is done */
+}

@@ -1,0 +1,25 @@
+Dashable viewer
+Copyright 2025-2026 Robot One Software
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License as published by the Free
+Software Foundation, version 3 of the License only. See the LICENSE file.
+
+This program is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more
+details.
+
+TRADEMARKS
+
+"Dashable" and the Dashable logos are trademarks of Robot One Software. The
+license does not grant permission to use them. A modified version of this
+program must not be presented as Dashable or as endorsed by Robot One Software.
+
+Home Assistant is a trademark of the Open Home Foundation.
+
+THIRD-PARTY SOFTWARE
+
+The build depends on the npm packages listed in package.json, each distributed
+under its own license (MIT, ISC, Apache-2.0 or BSD). The compiled bundle
+contains code from the runtime dependencies among them.

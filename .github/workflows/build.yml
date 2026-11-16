@@ -1,0 +1,71 @@
+name: Build
+
+# Builds the panel bundle from this source on every push, checks the build is
+# reproducible (two builds, byte-identical), and on a tag `vX.Y.Z` publishes a
+# GitHub release carrying the bundle and its SHA-256. The dashable-ha-panel
+# repository pins one of those tags and rebuilds from it before releasing.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Check the tag matches package.json
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          version=$(node -p "require('./package.json').version")
+          if [ "$tag" != "$version" ]; then
+            echo "Tag v$tag does not match package.json version $version" >&2
+            exit 1
+          fi
+
+      - run: npm run typecheck
+
+      - name: Build twice and compare
+        run: |
+          npm run build
+          cp viewer/dist/dashable-panel.js /tmp/first-build.js
+          npm run build
+          if ! cmp -s /tmp/first-build.js viewer/dist/dashable-panel.js; then
+            echo "The two builds differ; the bundle is not reproducible" >&2
+            exit 1
+          fi
+          (cd viewer/dist && sha256sum dashable-panel.js > dashable-panel.js.sha256)
+          cat viewer/dist/dashable-panel.js.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dashable-panel
+          path: |
+            viewer/dist/dashable-panel.js
+            viewer/dist/dashable-panel.js.sha256
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          commit=$(node -p "require('./SOURCE.json').app_commit")
+          notes="Built from this tag by the Build workflow (run ${GITHUB_RUN_ID}). Exported from Dashable app commit \`${commit}\`; see SOURCE.json."
+          gh release create "$GITHUB_REF_NAME" \
+            viewer/dist/dashable-panel.js viewer/dist/dashable-panel.js.sha256 \
+            --title "$GITHUB_REF_NAME" --notes "$notes" --verify-tag

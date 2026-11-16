@@ -1,0 +1,94 @@
+<!doctype html>
+<html class="dark">
+<head>
+  <meta charset="utf-8" />
+  <title>Dashable HA Panel — Harness</title>
+  <!-- CSS is bundled inside dashable-panel.js and self-injected -->
+  <style>html,body{margin:0;height:100%;background:#0b0d10}</style>
+</head>
+<body>
+  <dashable-panel id="panel"></dashable-panel>
+  <script type="module">
+    import '../dist/dashable-panel.js?v=2';
+
+    // ---- Fake hass: enough of the real object for the adapter + widgets ----
+    const now = () => new Date().toISOString();
+    const states = {
+      'sensor.living_room_temperature': { entity_id: 'sensor.living_room_temperature', state: '21.4', attributes: { friendly_name: 'Living Room Temperature', unit_of_measurement: '°C' }, last_updated: now() },
+      'sensor.energy_usage': { entity_id: 'sensor.energy_usage', state: '742', attributes: { friendly_name: 'Energy Usage', unit_of_measurement: 'W' }, last_updated: now() },
+      'light.kitchen': { entity_id: 'light.kitchen', state: 'off', attributes: { friendly_name: 'Kitchen Light' }, last_updated: now() },
+      'camera.front_door': { entity_id: 'camera.front_door', state: 'idle', attributes: { friendly_name: 'Front Door' }, last_updated: now() },
+      'input_select.camera_view': { entity_id: 'input_select.camera_view', state: 'Main View', attributes: { friendly_name: 'Camera View', options: ['Default', 'Garage', 'Main View'] }, last_updated: now() },
+      'input_boolean.focus_mode': { entity_id: 'input_boolean.focus_mode', state: 'off', attributes: { friendly_name: 'Focus Mode' }, last_updated: now() },
+    };
+    // Expose for the test to toggle dashboard-level conditional visibility.
+    window.__setFocus = (on) => { states['input_boolean.focus_mode'] = { ...states['input_boolean.focus_mode'], state: on ? 'on' : 'off', last_updated: now() }; document.getElementById('panel').hass = { ...hass, states: { ...states } }; };
+
+    const el = document.getElementById('panel');
+    const hass = {
+      states,
+      callService: (domain, service, data, target) => {
+        console.log('[harness] callService', domain, service, data, target);
+        // emulate the toggle actually working
+        if (domain === 'light' || domain === 'homeassistant') {
+          const id = (target && target.entity_id) || (data && data.entity_id);
+          if (id && states[id]) {
+            const s = states[id].state;
+            states[id] = { ...states[id], state: service === 'turn_on' ? 'on' : service === 'turn_off' ? 'off' : (s === 'on' ? 'off' : 'on'), last_updated: now() };
+            el.hass = { ...hass, states: { ...states } };
+          }
+        }
+        return Promise.resolve();
+      },
+      auth: { data: { hassUrl: location.origin } },
+      // Fake Dashable integration: seals two dashboards and answers the panel's
+      // websocket commands (list / get / sync), exercising picker + unseal.
+      callWS: async (msg) => {
+        console.log('[harness] callWS', msg.type, msg.dashboard_id || '');
+        const seal = async (obj) => {
+          const bytes = new TextEncoder().encode(JSON.stringify(obj));
+          const cs = new CompressionStream('deflate-raw');
+          const w = cs.writable.getWriter(); w.write(bytes); w.close();
+          const buf = new Uint8Array(await new Response(cs.readable).arrayBuffer());
+          let bin = ''; for (const b of buf) bin += String.fromCharCode(b);
+          return 'DSHB1:' + btoa(bin);
+        };
+        const mainDash = await (await fetch('./dashboard.json')).json();
+        const altDash = { _dashableExportVersion: 1, dashboard: { name: 'Second Dashboard', width: 400, height: 300, dashboardBackgroundColor: '#101820', widgets: [{ id: 'a1', type: 'label-widget', x: 30, y: 30, width: 340, height: 50, labelText: 'Loaded via Sync + unseal', fontSize: 22, transparentBackground: true, noBorder: true }] } };
+        if (msg.type === 'dashable/list') return { dashboards: [{ id: 'main', name: 'Dungeon Tablet' }, { id: 'second', name: 'Second Dashboard' }] };
+        if (msg.type === 'dashable/get') return { sealed: await seal(msg.dashboard_id === 'second' ? altDash : mainDash) };
+        if (msg.type === 'dashable/sync') { await new Promise(r => setTimeout(r, 500)); return { count: 2 }; }
+        return {};
+      },
+      // Fake connection: proves the WebRTC signaling bridge routes through
+      // hass.connection (session event flows, then a deliberate error).
+      connection: {
+        sendMessagePromise: async (msg) => {
+          console.log('[harness] sendMessagePromise', msg.type);
+          if (msg.type === 'camera/webrtc/get_client_config') {
+            return { configuration: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] } };
+          }
+          return null;
+        },
+        subscribeMessage: async (cb, msg) => {
+          console.log('[harness] subscribeMessage', msg.type);
+          setTimeout(() => cb({ type: 'session', session_id: 'harness-session' }), 100);
+          setTimeout(() => cb({ type: 'error', message: 'harness has no real camera' }), 800);
+          return () => console.log('[harness] unsubscribed');
+        },
+      },
+    };
+
+    el.panel = { config: { json_url: './dashboard.json' } };
+    el.hass = hass;
+
+    // Live updates: temperature drifts every 2s like a real HA push.
+    setInterval(() => {
+      const t = (20 + Math.random() * 4).toFixed(1);
+      states['sensor.living_room_temperature'] = { ...states['sensor.living_room_temperature'], state: t, last_updated: now() };
+      states['sensor.energy_usage'] = { ...states['sensor.energy_usage'], state: String(600 + Math.round(Math.random() * 300)), last_updated: now() };
+      el.hass = { ...hass, states: { ...states } };
+    }, 2000);
+  </script>
+</body>
+</html>
