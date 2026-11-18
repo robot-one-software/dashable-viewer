@@ -7,10 +7,12 @@ import { cn } from '@/lib/utils';
 import { GripVertical, Globe, Loader2 } from 'lucide-react';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { DEFAULT_ANIMATION_TYPE, DEFAULT_ANIMATION_DURATION, DEFAULT_ROTATION_SPEED } from './widget-properties/properties-constants';
-
-// Dashable app origin that hosts the /api/proxy + /api/image-proxy routes.
-// Used when the widget runs off-origin (e.g. inside the Home Assistant panel).
-const DASHABLE_PROXY_ORIGIN = 'https://my.dashable.app';
+import {
+  resolveWebSnippetSrc,
+  setFrameSrc,
+  UnsafeWebSnippetUrlError,
+  WEB_SNIPPET_SANDBOX,
+} from '@/lib/webSnippetUrl';
 
 interface WebSnippetWidgetProps {
   widget: WidgetConfig;
@@ -44,19 +46,6 @@ export const WebSnippetWidget: React.FC<WebSnippetWidgetProps> = ({
     borderRadiusBottomRight = 0,
   } = widget;
 
-  const constructProxyUrl = (targetUrl: string, type: 'web' | 'media' | 'none'): string => {
-    if (type === 'none' || !targetUrl) return targetUrl;
-    const proxyPath = type === 'web' ? '/api/proxy' : '/api/image-proxy';
-    const query = `${proxyPath}?url=${encodeURIComponent(targetUrl)}`;
-    // The proxy routes only exist on the Dashable app server. In the cloud app
-    // we're already on that origin, so a relative path works. Inside the Home
-    // Assistant panel the page is served from the HA origin, where /api/proxy
-    // 404s — point at the Dashable proxy origin instead (it's public and strips
-    // X-Frame-Options so the framed content renders cross-origin).
-    const onDashableOrigin = typeof window !== 'undefined' && /(^|\.)dashable\.app$/.test(window.location.hostname);
-    return onDashableOrigin ? query : `${DASHABLE_PROXY_ORIGIN}${query}`;
-  };
-
   const loadIframeContent = React.useCallback(() => {
     if (isEditing || !iframeRef.current) return;
 
@@ -66,8 +55,20 @@ export const WebSnippetWidget: React.FC<WebSnippetWidgetProps> = ({
     setError(null);
     iframe.src = 'about:blank';
 
-    const mainSrc = constructProxyUrl(url || '', proxyType);
-    const preloadSrc = constructProxyUrl(preloadUrl || '', proxyType);
+    // Scheme-checked before anything is built from them, so an unframeable URL
+    // lands in the catch below and shows in the widget rather than reaching
+    // iframe.src. See src/lib/webSnippetUrl.ts.
+    let mainSrc: string;
+    let preloadSrc: string;
+    try {
+      mainSrc = resolveWebSnippetSrc(url, proxyType);
+      preloadSrc = resolveWebSnippetSrc(preloadUrl, proxyType);
+    } catch (e) {
+      console.error('[WebSnippet] Refused to load the configured URL:', e);
+      setError(e instanceof UnsafeWebSnippetUrlError ? e.message : 'Failed to initiate loading.');
+      setIsLoading(false);
+      return;
+    }
 
     const handleMainLoad = () => {
       console.log(`[WebSnippet] Main URL finished loading: ${mainSrc}`);
@@ -90,7 +91,11 @@ export const WebSnippetWidget: React.FC<WebSnippetWidgetProps> = ({
           console.log(`[WebSnippet] Delay finished. Loading main URL: ${mainSrc}`);
           setIsLoading(true); // Show spinner for the main content load
           iframeRef.current.addEventListener('load', handleMainLoad);
-          iframeRef.current.src = mainSrc;
+          if (!setFrameSrc(iframeRef.current, mainSrc)) {
+            iframeRef.current.removeEventListener('load', handleMainLoad);
+            setError('Blocked: a web snippet must be a full http:// or https:// address.');
+            setIsLoading(false);
+          }
         }
       }, delay);
     };
@@ -99,17 +104,17 @@ export const WebSnippetWidget: React.FC<WebSnippetWidgetProps> = ({
       if (preloadSrc && mainSrc) {
         console.log(`[WebSnippet] Starting preload for: ${preloadSrc}`);
         iframe.addEventListener('load', handlePreload);
-        iframe.src = preloadSrc;
+        if (!setFrameSrc(iframe, preloadSrc)) throw new UnsafeWebSnippetUrlError(preloadSrc, 'Blocked an unsafe preload URL.');
       } else if (mainSrc) {
         console.log(`[WebSnippet] Loading main URL directly: ${mainSrc}`);
         iframe.addEventListener('load', handleMainLoad);
-        iframe.src = mainSrc;
+        if (!setFrameSrc(iframe, mainSrc)) throw new UnsafeWebSnippetUrlError(mainSrc, 'Blocked an unsafe URL.');
       } else {
         setIsLoading(false);
       }
     } catch (e) {
       console.error(`[WebSnippet] Error during load setup:`, e);
-      setError(`Failed to initiate loading.`);
+      setError(e instanceof UnsafeWebSnippetUrlError ? e.message : `Failed to initiate loading.`);
       setIsLoading(false);
     }
   }, [url, preloadUrl, preloadDelaySeconds, isEditing, proxyType]);
@@ -196,6 +201,10 @@ export const WebSnippetWidget: React.FC<WebSnippetWidgetProps> = ({
         )}
         <iframe
           ref={iframeRef}
+          // A snippet is an arbitrary third-party page framed inside the Home
+          // Assistant frontend. The token set, and why allow-same-origin is
+          // not in it, is documented at WEB_SNIPPET_SANDBOX.
+          sandbox={WEB_SNIPPET_SANDBOX}
           width="100%"
           height="100%"
           frameBorder="0"

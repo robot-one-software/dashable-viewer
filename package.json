@@ -1,6 +1,6 @@
 {
   "name": "dashable-viewer",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "private": true,
   "description": "Source of the Dashable dashboard viewer that runs as a Home Assistant panel.",
   "license": "AGPL-3.0-only",
@@ -14,7 +14,8 @@
   "scripts": {
     "build": "vite build --config viewer/vite.config.ts",
     "build:map": "vite build --config viewer/vite.config.ts --sourcemap",
-    "typecheck": "tsc -p viewer/tsconfig.json"
+    "typecheck": "tsc -p viewer/tsconfig.json",
+    "test": "node --experimental-strip-types --test \"tests/unit/**/*.test.ts\""
   },
   "dependencies": {
     "@radix-ui/react-select": "2.2.6",

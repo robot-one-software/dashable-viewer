@@ -40,6 +40,11 @@ jobs:
 
       - run: npm run typecheck
 
+      # The security guards this source carries are tested here, not only in
+      # the private app repository, so the published source proves its own
+      # claims. node's built-in runner; no test framework in the tree.
+      - run: npm test
+
       - name: Build twice and compare
         run: |
           npm run build

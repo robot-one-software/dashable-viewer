@@ -1,9 +1,12 @@
 {
   "description": "Provenance of this export. The app repository is private; the commit is recorded so the panel release can be traced to it.",
   "app_repository": "billwhyte/HADashboard",
-  "app_commit": "8eeb4bba6737cd6aa34563d9fb0936bab766d888",
+  "app_commit": "27c8e667e83f1378f958741e8adcb90ffcdf9218",
   "app_commit_dirty": false,
-  "exported_at": "2026-11-16T14:09:19.160Z",
-  "bundle_version": "0.11.0",
-  "file_count": 147
+  "exported_at": "2026-11-18T14:12:21.198Z",
+  "bundle_version": "0.11.1",
+  "file_count": 148,
+  "exported_tests": [
+    "tests/unit/webSnippetUrlGuard.test.ts"
+  ]
 }
