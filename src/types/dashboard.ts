@@ -1044,6 +1044,87 @@ export interface WidgetConfig {
    * it. Stamped whenever weatherIconSetId is chosen in the editor. */
   weatherIconSetData?: import('./weather').WeatherIconSet;
 
+  // ── Animated Weather (animated-weather-widget) ───────────────────────────
+  // Reuses weatherSource / weatherEntityId / haConnectionId / temperatureUnit
+  // above. Defaults live in src/lib/animatedWeather/config.ts, shared with the
+  // properties panel so the two cannot disagree about what a default is.
+
+  /** Per-readout visibility. Unset keys take the opinionated default. */
+  aniWeatherShow?: Partial<Record<string, boolean>>;
+  /**
+   * PER-METRIC ENTITY OVERRIDES — new capability in Dashable. Each readout
+   * (temperature, feelsLike, humidity, wind, gusts, pressure, uv, sunrise,
+   * sunset) may be pointed at an entity of its own, falling back to the weather
+   * entity when unset. Keyed by MetricKey. An unavailable or wrong-unit
+   * override DROPS that readout rather than silently reverting to the forecast
+   * — see src/lib/animatedWeather/metrics.ts for why.
+   */
+  aniWeatherOverrides?: Partial<Record<string, { entityId?: string; attribute?: string }>>;
+  /** The sun entity the sky's time of day comes from; defaults to sun.sun. */
+  aniWeatherSunEntityId?: string;
+  /** 'auto' honours prefers-reduced-motion; 'always' overrides it; 'off' is still. */
+  aniWeatherMotion?: 'auto' | 'always' | 'off';
+  /** 0–2 multiplier on particle density; 1 is the authored look. */
+  aniWeatherIntensity?: number;
+  /**
+   * The sky's register: colourful, muted, dark or light.
+   *
+   * Every one of them still shifts with the time of day — a palette is a
+   * transform applied after the dawn/dusk/night derivation, not a second set
+   * of skies. `light` carries dark text; see SKY_PALETTES.
+   */
+  aniWeatherPalette?: 'vivid' | 'soft' | 'dark' | 'light';
+  /**
+   * Let rain, snow and leaves fall past the bottom edge of the widget.
+   *
+   * A NEW widget is created with this on (ANIMATED_WEATHER_NEW_WIDGET) — Bill
+   * asked for the drops below the card, and the reference card does the same.
+   * The cost is real and accepted: a Dashable widget is a box on a shared
+   * canvas, so a widget that paints outside itself paints over whatever is
+   * beneath it in `zIndex` order, for up to 120px. Clicks still pass through.
+   *
+   * UNSET IS OFF, not "take the default". `animatedWeatherSpill` is the one
+   * place that decision lives and says why: until POT-3327 the panel stored
+   * `undefined` for "off", so reading unset as the default would have turned
+   * spill back on under anyone who had deliberately turned it off.
+   */
+  aniWeatherSpill?: boolean;
+  /** Seconds for the sky's cross-fade when the condition or the phase changes. */
+  aniWeatherDissolveSec?: number;
+  /** Force a sky for a demo dashboard or while styling. 'auto' = the weather. */
+  aniWeatherForceCondition?: string;
+  /** Force a time of day. 'auto' = from the sun entity. */
+  aniWeatherForcePhase?: 'auto' | 'dawn' | 'day' | 'dusk' | 'night';
+  aniWeatherWindUnit?: 'kmh' | 'mph' | 'ms' | 'kn';
+  aniWeatherPressureUnit?: 'hPa' | 'inHg' | 'mmHg' | 'kPa';
+  aniWeatherClock24?: boolean;
+  /** IANA zone for sunrise/sunset, so a tablet abroad shows the house's times. */
+  aniWeatherTimeZone?: string;
+  aniWeatherDecimals?: 0 | 1;
+  aniWeatherHideChipLabels?: boolean;
+  /** Overrides the condition text (HA's own state, humanised, otherwise). */
+  aniWeatherConditionLabel?: string;
+  aniWeatherFontFamily?: string;
+  /** The AI weather note. Off by default: every note is a metered AI call. */
+  aniWeatherNoteEnabled?: boolean;
+  aniWeatherNoteVoice?: 'calm' | 'friendly' | 'dry' | 'snarky';
+  /** A calendar entity whose event TIMES — never its text — feed the note. */
+  aniWeatherNoteCalendarEntityId?: string;
+  /** Model override for the note; the route's env default otherwise. */
+  aniWeatherNoteModel?: string;
+  /** Shared cache scope, so every screen of one dashboard bills one note. */
+  aniWeatherNoteScopeId?: string;
+  /** Draw the sun / moon disc in the sky. Default true. */
+  aniWeatherShowCelestial?: boolean;
+  /**
+   * A `sensor.moon_phase` entity. Optional: the phase is computed from the date
+   * when this is unset, so an install without the Moon integration still gets
+   * the right crescent.
+   */
+  aniWeatherMoonEntityId?: string;
+  /** Which unit leads when `temperatureUnit` is 'both'. Default 'cf'. */
+  aniWeatherDualOrder?: 'cf' | 'fc';
+
   // Depth effect (visionOS-style): carve the widget into the canvas or lift it
   // above. Rendered by WidgetDepthLayer as companion layers around any widget.
   depthEffect?: 'none' | 'recessed' | 'raised';

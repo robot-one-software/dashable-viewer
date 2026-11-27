@@ -40,6 +40,7 @@ import { WebRTCWidget } from './WebRTCWidget';
 import { ThermostatWidget } from './ThermostatWidget';
 import { RoundThermostatWidget } from './RoundThermostatWidget';
 import { CurrentAndForecastWeatherWidget } from './CurrentAndForecastWeatherWidget';
+import { AnimatedWeatherWidget } from './AnimatedWeatherWidget';
 import { RadialProgressWidget } from './RadialProgressWidget';
 import { LinearGaugeWidget } from './LinearGaugeWidget';
 import { HaHistoryLineChartWidget } from './HaHistoryLineChartWidget';
@@ -247,6 +248,7 @@ export function WidgetRenderer({
             case 'thermostat-widget': return <ThermostatWidget key={key} {...haInteractiveProps} entities={entities} />;
             case 'round-thermostat': return <RoundThermostatWidget key={key} {...haInteractiveProps} />;
             case 'current-and-forecast-weather-widget': return <CurrentAndForecastWeatherWidget key={key} {...haInteractiveProps} onInitiateNavigation={onInitiateNavigation} />;
+            case 'animated-weather-widget': return <AnimatedWeatherWidget key={key} {...haInteractiveProps} onInitiateNavigation={onInitiateNavigation} />;
             case 'radial-progress-widget': return <RadialProgressWidget key={key} {...haInteractiveProps} entities={entities} />;
             case 'linear-gauge-widget': return <LinearGaugeWidget key={key} {...haInteractiveProps} entities={entities} />;
             case 'ha-history-line-chart-widget': return <HaHistoryLineChartWidget key={key} {...commonProps} />;

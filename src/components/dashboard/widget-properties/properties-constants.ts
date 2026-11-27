@@ -6,6 +6,7 @@
 
 import type { WidgetConfig, ConditionConfig, TransformConfig } from '@/types/dashboard';
 import type { DisplayEntity } from '@/types/home-assistant';
+import { ANIMATED_WEATHER_NEW_WIDGET } from '@/lib/animatedWeather/config';
 import { resolveMediaRef } from '@/lib/mediaDevicePairs';
 import { useMediaPairsStore } from '@/stores/mediaPairsStore';
 import { AlignCenter, AlignLeft, AlignRight, AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd } from 'lucide-react';
@@ -420,6 +421,17 @@ const DEFAULT_WEBRTC_WIDGET_CONFIG: Omit<WidgetConfig, 'id'> = { type: 'webrtc-w
 const DEFAULT_THERMOSTAT_CONFIG: Omit<WidgetConfig, 'id'> = { type: 'thermostat-widget', x: 10, y: 10, width: 200, height: 280 };
 const DEFAULT_ROUND_THERMOSTAT_CONFIG: Omit<WidgetConfig, 'id'> = { type: 'round-thermostat', x: 10, y: 10, width: 200, height: 200 };
 const DEFAULT_CURRENT_AND_FORECAST_CONFIG: Omit<WidgetConfig, 'id'> = { type: 'current-and-forecast-weather-widget', x: 10, y: 10, width: 300, height: 250, temperatureUnit: 'celsius' };
+// Animated Weather. 420x300 is the box its particle densities are authored
+// against (motion.ts REFERENCE_AREA), so the default size is the one the look
+// was tuned at. Everything that is not geometry comes from
+// ANIMATED_WEATHER_NEW_WIDGET in src/lib/animatedWeather/config.ts — including
+// `noBorder`, because the sky is its own surface and a card border around it
+// reads as a mistake — so there is one place those live and one place a test
+// can read them.
+const DEFAULT_ANIMATED_WEATHER_CONFIG: Omit<WidgetConfig, 'id'> = {
+  type: 'animated-weather-widget', x: 10, y: 10, width: 420, height: 300,
+  ...ANIMATED_WEATHER_NEW_WIDGET,
+};
 const DEFAULT_RADIAL_PROGRESS_CONFIG: Omit<WidgetConfig, 'id'> = { type: 'radial-progress-widget', x: 10, y: 10, width: 150, height: 150 };
 const DEFAULT_LINEAR_GAUGE_CONFIG: Omit<WidgetConfig, 'id'> = {
   type: 'linear-gauge-widget', x: 10, y: 10, width: 320, height: 90,
@@ -686,6 +698,7 @@ export const WIDGET_TEMPLATES: Record<string, Omit<WidgetConfig, 'id'>> = {
   'thermostat-widget': DEFAULT_THERMOSTAT_CONFIG,
   'round-thermostat': DEFAULT_ROUND_THERMOSTAT_CONFIG,
   'current-and-forecast-weather-widget': DEFAULT_CURRENT_AND_FORECAST_CONFIG,
+  'animated-weather-widget': DEFAULT_ANIMATED_WEATHER_CONFIG,
   'radial-progress-widget': DEFAULT_RADIAL_PROGRESS_CONFIG,
   'linear-gauge-widget': DEFAULT_LINEAR_GAUGE_CONFIG,
   'ha-history-line-chart-widget': DEFAULT_HA_HISTORY_LINE_CHART_CONFIG,
@@ -789,6 +802,12 @@ export const getWidgetMinDimensions = (type?: WidgetConfig['type']): { minW: num
     case 'thermostat-widget':
       minW = 150;
       minH = 200;
+      break;
+    case 'animated-weather-widget':
+      // The temperature clamps at 26px and the layout sheds everything else,
+      // so it stays readable right down to a strip (see layout.ts).
+      minW = 120;
+      minH = 64;
       break;
     case 'media-player-widget':
     case 'ha-history-line-chart-widget':

@@ -1,6 +1,6 @@
 {
   "name": "dashable-viewer",
-  "version": "0.11.1",
+  "version": "0.12.0",
   "private": true,
   "description": "Source of the Dashable dashboard viewer that runs as a Home Assistant panel.",
   "license": "AGPL-3.0-only",

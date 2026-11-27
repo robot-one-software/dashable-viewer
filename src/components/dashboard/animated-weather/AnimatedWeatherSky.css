@@ -1,0 +1,289 @@
+/* The animated sky's motion layers.
+ *
+ * WHY CSS AND NOT A LIBRARY. The brief ruled out GSAP and noted Framer Motion
+ * is already a dependency. Framer Motion would work, but for the layers that
+ * move every frame for months on a wall tablet, plain CSS keyframes are the
+ * better engineering: a `transform` / `opacity` animation declared in CSS is
+ * handed to the compositor and keeps running without the main thread, while
+ * any JS animation library — Framer Motion included — drives it from a
+ * requestAnimationFrame callback on the main thread. The point of refusing
+ * GSAP was not to use a different library; it was to not spend a tablet's
+ * battery on an animation library at all. The particles get the one rAF loop
+ * this widget runs, inside a single <canvas>; everything here is free.
+ *
+ * Consequently EVERY animation below touches only `transform` and `opacity`.
+ * Anything that animates a colour, a size, a filter or a position triggers
+ * layout or paint per frame and does not belong in this file.
+ *
+ * All of it is paused through one class — .awx-still — rather than per layer,
+ * so the motion gate (useMotionGate) has exactly one switch to throw.
+ */
+
+.awx-root {
+  position: absolute;
+  inset: 0;
+  /* An opaque sky over the whole box: this is what makes the contrast test
+   * cover both Dashable themes rather than one of them. */
+  isolation: isolate;
+  border-radius: inherit;
+}
+
+/* The frame's clip.
+ *
+ * This used to be `overflow: hidden` on .awx-root itself, and it is load-bearing
+ * for a reason that is easy to undo: a cloud drifts from -60% to 260% of its own
+ * width, so without a clip the whole cloud field is visible outside the widget.
+ * The clip moved down one level so that ONE thing — the spill band below the
+ * bottom edge — can be outside it while everything else stays inside. */
+.awx-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+/* The sky itself: two stacked layers cross-fading on an opacity transition, so
+ * day → dusk dissolves instead of snapping. Opacity only; the gradients
+ * themselves never animate. */
+.awx-sky {
+  position: absolute;
+  inset: 0;
+  transition: opacity var(--awx-dissolve, 3.2s) cubic-bezier(0.37, 0, 0.63, 1);
+  will-change: opacity;
+}
+
+.awx-glow,
+.awx-scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.awx-canvas {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* The spill band, below the widget and outside .awx-clip. `top` is set inline
+ * from the measured height; everything else is here. It never takes a pointer
+ * event, so a widget underneath stays clickable through it. */
+.awx-spill {
+  position: absolute;
+  left: 0;
+  pointer-events: none;
+}
+
+/* ── Clouds ─────────────────────────────────────────────────────────────── */
+
+/* A cloud is THREE PARTS IN ONE NODE.
+ *
+ * Bill: "clouds have a more defined look with different opacity to each, ours
+ * look more like fog." What we had was one soft-edged blob per band under
+ * `blur(max(6px, height * 3.2%))`, which is a fog recipe — the blur was doing
+ * all the shaping, so there was no edge left to see and no second part to be a
+ * different density from the first.
+ *
+ * The three `background-image` layers below are the reference's `cloudShape()`:
+ * a body, a big puff up and left, a smaller puff up and right, each translucent
+ * at `--awx-cloud-a`, so where a puff crosses the body the two composite to
+ * 0.798 of the tint and the overlap reads denser. That overlap IS the "different
+ * opacity to each". The geometry is in CLOUD_PARTS in motion.ts; the
+ * `background-size` / `background-position` pairs here are those fractions
+ * expressed the way CSS wants them, against the 70x48 box the parts were
+ * authored in.
+ *
+ * THE PART BOXES ARE NOT HERE. `background-size` and `background-position` are
+ * set inline from `cloudPartBackground()`, which derives them from CLOUD_PARTS,
+ * because the conversion is not the identity and a stylesheet copy of it would
+ * be a second set of six numbers to keep in step: a `background-position`
+ * percentage aligns X% of the image with X% of the FREE space, so it is
+ * offset / (100% - size) — 34.6% for the big puff, not the 12.9% it sits at.
+ *
+ * One thing that is not obvious and is easy to break:
+ *
+ *   * EACH PART STAYS SOLID to `--awx-cloud-solid` before it falls away. A
+ *     gradient that runs from solid to transparent across its whole radius is
+ *     the fog again. The remaining softness is a 0.75-2.5px blur per depth —
+ *     against the 6px-plus we had — which is enough to kill the banding and not
+ *     enough to eat the silhouette.
+ *
+ * The reference blurs each part with its own canvas-generated alpha mask on its
+ * own child div. One node with three gradients composites identically, costs a
+ * third of the nodes, generates no data URLs at mount, and does not depend on
+ * `-webkit-mask-image` working on the wall tablets this ships to. */
+.awx-cloud {
+  position: absolute;
+  left: 0;
+  filter: blur(var(--awx-cloud-blur, 1.5px));
+  background-repeat: no-repeat;
+  background-image:
+    radial-gradient(closest-side,
+      rgba(var(--awx-cloud-rgb, 255, 255, 255), var(--awx-cloud-a, 0.55)) 0%,
+      rgba(var(--awx-cloud-rgb, 255, 255, 255), var(--awx-cloud-a, 0.55)) var(--awx-cloud-solid, 74%),
+      rgba(var(--awx-cloud-rgb, 255, 255, 255), 0) 100%),
+    radial-gradient(closest-side,
+      rgba(var(--awx-cloud-rgb, 255, 255, 255), var(--awx-cloud-a, 0.55)) 0%,
+      rgba(var(--awx-cloud-rgb, 255, 255, 255), var(--awx-cloud-a, 0.55)) var(--awx-cloud-solid, 74%),
+      rgba(var(--awx-cloud-rgb, 255, 255, 255), 0) 100%),
+    radial-gradient(closest-side,
+      rgba(var(--awx-cloud-rgb, 255, 255, 255), var(--awx-cloud-a, 0.55)) 0%,
+      rgba(var(--awx-cloud-rgb, 255, 255, 255), var(--awx-cloud-a, 0.55)) var(--awx-cloud-solid, 74%),
+      rgba(var(--awx-cloud-rgb, 255, 255, 255), 0) 100%);
+  /* background-size and background-position are set inline — see above. */
+  will-change: transform;
+  animation: awx-drift var(--awx-period, 20s) linear infinite;
+  animation-delay: var(--awx-delay, 0s);
+}
+
+/* The drift carries a VERTICAL component as well, per cloud, so a cloud never
+ * retraces the line it came in on — which is what made the old field read as
+ * one cloud looping. Still a single `transform`, so still compositor-only.
+ * `--awx-y0` / `--awx-y1` are a few pixels; `cloudPlan` charges them against
+ * the sky band so a wandering cloud still cannot reach the second tier. */
+@keyframes awx-drift {
+  from { transform: translate3d(-60%, var(--awx-y0, 0px), 0); }
+  to   { transform: translate3d(260%, var(--awx-y1, 0px), 0); }
+}
+
+/* The whole field follows the wind. One direction per sky — clouds going
+ * opposite ways in the same sky is not a sky. */
+.awx-cloud-rev {
+  animation-direction: reverse;
+}
+
+/* ── The sun's / moon's bloom ───────────────────────────────────────────── */
+
+/* The light past the disc's edge, and the only thing in this widget that
+ * breathes.
+ *
+ * Bill: "it needs a little gradient or opacity past the edge of the sun,
+ * possibly even very slightly glow with a grow and shrink to it, just so I has
+ * a slight very slightly glow animation."
+ *
+ * A div rather than an SVG stop, which is what makes the pulse a compositor
+ * animation — see the comment in CelestialBody. `transform` and `opacity`
+ * only, like every other animation in this file.
+ *
+ * The gradient is deliberately flat for the first 30%: that part is behind the
+ * disc, and a gradient that starts falling at the centre spends most of itself
+ * where nobody can see it, which is precisely what the old halo did. */
+.awx-bloom {
+  position: absolute;
+  pointer-events: none;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    var(--awx-bloom, transparent) 0%,
+    var(--awx-bloom, transparent) 30%,
+    transparent 100%
+  );
+  will-change: transform, opacity;
+  animation: awx-breathe var(--awx-period, 7.5s) ease-in-out infinite alternate;
+}
+
+@keyframes awx-breathe {
+  from {
+    transform: scale(var(--awx-bloom-from, 0.94));
+    opacity: var(--awx-bloom-a0, 0.82);
+  }
+  to {
+    transform: scale(var(--awx-bloom-to, 1.06));
+    opacity: var(--awx-bloom-a1, 1);
+  }
+}
+
+/* ── Fog ────────────────────────────────────────────────────────────────── */
+
+.awx-fog {
+  position: absolute;
+  left: -50%;
+  width: 200%;
+  background: linear-gradient(
+    to right,
+    rgba(226, 232, 240, 0) 0%,
+    rgba(226, 232, 240, var(--awx-fog-core, 0.3)) 30%,
+    rgba(226, 232, 240, var(--awx-fog-core, 0.3)) 70%,
+    rgba(226, 232, 240, 0) 100%
+  );
+  filter: blur(18px);
+  will-change: transform;
+  animation: awx-roll var(--awx-period, 60s) ease-in-out infinite alternate;
+  animation-delay: var(--awx-delay, 0s);
+}
+
+@keyframes awx-roll {
+  from { transform: translate3d(-12%, 0, 0); }
+  to   { transform: translate3d(12%, 0, 0); }
+}
+
+/* ── Lightning ──────────────────────────────────────────────────────────── */
+
+/* One overlay for the whole widget. The flash is short and the gap long, so
+ * the strike reads as an event rather than a strobe — 0.9% of the cycle lit,
+ * which also means this layer is effectively invisible to the compositor
+ * almost all of the time. */
+.awx-lightning {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    120% 80% at 62% 8%,
+    rgba(228, 236, 255, 0.85),
+    rgba(228, 236, 255, 0.12) 46%,
+    rgba(228, 236, 255, 0) 70%
+  );
+  opacity: 0;
+  will-change: opacity;
+  animation: awx-flash var(--awx-period, 11s) steps(1, end) infinite;
+  animation-delay: var(--awx-delay, 0s);
+}
+
+@keyframes awx-flash {
+  0%,   100% { opacity: 0; }
+  0.3%       { opacity: 0.9; }
+  0.8%       { opacity: 0.15; }
+  1.4%       { opacity: 0.65; }
+  2.2%       { opacity: 0; }
+}
+
+/* ── The one switch ─────────────────────────────────────────────────────── */
+
+/* Reduced motion, a hidden tab, an off-screen widget or the user's own switch
+ * all land here. `animation: none` genuinely stops the work; `animation-play-state:
+ * paused` leaves the layer on the compositor's active list. */
+.awx-still .awx-cloud,
+.awx-still .awx-fog,
+.awx-still .awx-bloom,
+.awx-still .awx-lightning {
+  animation: none;
+}
+
+.awx-still .awx-lightning {
+  /* A paused flash must not leave the sky lit. */
+  opacity: 0;
+}
+
+.awx-still .awx-cloud {
+  /* Stopped clouds should still look like clouds in the sky rather than all
+   * pile up off its left edge. */
+  transform: translate3d(var(--awx-still-x, 40%), 0, 0);
+}
+
+.awx-still .awx-sky {
+  transition: none;
+}
+
+/* Belt and braces: a browser that honours the media query but not our gate
+ * (an older WebView with no IntersectionObserver and a stale React tree) still
+ * stops. */
+@media (prefers-reduced-motion: reduce) {
+  .awx-root:not(.awx-motion-always) .awx-cloud,
+  .awx-root:not(.awx-motion-always) .awx-fog,
+  .awx-root:not(.awx-motion-always) .awx-bloom,
+  .awx-root:not(.awx-motion-always) .awx-lightning {
+    animation: none;
+  }
+  .awx-root:not(.awx-motion-always) .awx-sky {
+    transition: none;
+  }
+}

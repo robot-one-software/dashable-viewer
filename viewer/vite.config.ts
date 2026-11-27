@@ -1,6 +1,6 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
-import path from 'path';
+import path from 'node:path';
 
 // Fold any emitted CSS assets (widget-specific stylesheets) into the entry JS
 // so the panel ships as ONE file — required for painless HACS distribution.

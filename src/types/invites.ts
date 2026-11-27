@@ -23,7 +23,31 @@ export interface AppRestrictions {
   dashboardCountLimit?: RestrictionConfig;
   widgetCountLimit?: RestrictionConfig;
   geminiTtsEnabled?: RestrictionConfig;
+  /**
+   * Paid AI features, per plan role (POT-3180). Boolean switches; with no entry
+   * for a role, AI_TIER_ROLE in src/lib/aiEntitlement.ts decides, so the tier
+   * gate is the default rather than something an admin has to configure.
+   */
+  aiBuilderEnabled?: RestrictionConfig;
+  aiWeatherNoteEnabled?: RestrictionConfig;
+  /** Monthly AI call budget per role, counted off the aiUsage counters. */
+  aiMonthlyCallLimit?: RestrictionConfig;
   [restrictionKey: string]: RestrictionConfig | undefined;
+}
+
+/**
+ * Global AI controls — not per-role, so they sit beside `restrictions` rather
+ * than inside it. Absent means DEFAULT_AI_CONTROLS in
+ * src/lib/aiEntitlement.ts, which are real caps: a deployment that has never
+ * written this document is capped, not unlimited.
+ */
+export interface AiControlsSettings {
+  /** Panic switch. `true` refuses every AI call for every account. */
+  killSwitch?: boolean;
+  globalMonthlyCallCap?: number;
+  globalMonthlyCostCapUsd?: number;
+  noteDailyPerDashboardCap?: number;
+  noteCacheTtlMinutes?: number;
 }
 
 export interface BillingPageFeature {
@@ -46,6 +70,7 @@ export interface SystemSettings {
   invitesRequired: boolean;
   googleAuthEnabled?: boolean;
   restrictions?: AppRestrictions;
+  aiControls?: AiControlsSettings;
   billingPageMetadata?: {
     [role: string]: BillingPlanMetadata;
   };
