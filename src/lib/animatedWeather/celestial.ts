@@ -463,13 +463,44 @@ export interface DiscPaint {
  */
 const DISC_EDGE_VISIBILITY = 0.35;
 
-export function sunPaint(placement: CelestialPlacement, condition: SkyCondition): DiscPaint {
+/**
+ * The halo's reach, as a multiple of the disc radius, with and without a rim.
+ *
+ * Named because CELESTIAL_MAX_REACH is derived from the larger of the two, and
+ * an inline literal there would silently stop bounding the real halo the first
+ * time either of these moved.
+ */
+const HALO_SCALE_EDGED = 1.7;
+const HALO_SCALE_SOFT = 2.4;
+export const HALO_SCALE_MAX = Math.max(HALO_SCALE_EDGED, HALO_SCALE_SOFT);
+
+/**
+ * The sun's colour at the zenith, which the warm shift below works down from.
+ *
+ * Held as a constant because a custom sun colour replaces it, and the warm
+ * shift is then expressed as a RATIO of these numbers rather than as the
+ * absolute `-52` / `-132` it used to be. That is what lets any chosen colour
+ * keep "low sun is warmer than high sun" instead of only this one.
+ */
+export const SUN_CORE_RGB: readonly [number, number, number] = [255, 248, 222];
+/** How far the green and blue channels fall at the horizon, as a fraction. */
+const SUN_WARM_FALL: readonly [number, number, number] = [0, 52 / 248, 132 / 222];
+
+export function sunPaint(
+  placement: CelestialPlacement,
+  condition: SkyCondition,
+  /** A user-chosen sun colour as sRGB 0-1; the authored one when absent. */
+  custom?: readonly [number, number, number] | null,
+): DiscPaint {
   const visibility = celestialVisibility(condition);
   // Low sun is amber, high sun is near-white. `height` is 0 at the horizon.
   const warm = 1 - placement.height;
-  const r = 255;
-  const g = Math.round(248 - 52 * warm);
-  const b = Math.round(222 - 132 * warm);
+  const base = custom
+    ? ([custom[0] * 255, custom[1] * 255, custom[2] * 255] as const)
+    : SUN_CORE_RGB;
+  const r = Math.round(base[0] * (1 - SUN_WARM_FALL[0] * warm));
+  const g = Math.round(base[1] * (1 - SUN_WARM_FALL[1] * warm));
+  const b = Math.round(base[2] * (1 - SUN_WARM_FALL[2] * warm));
   const edged = visibility >= DISC_EDGE_VISIBILITY;
   return {
     core: `rgb(${r}, ${g}, ${b})`,
@@ -481,7 +512,7 @@ export function sunPaint(placement: CelestialPlacement, condition: SkyCondition)
     halo: `rgba(${r}, ${g}, ${b}, ${((edged ? 0.34 : 0.75) * visibility).toFixed(3)})`,
     bloom: `rgba(${r}, ${g}, ${b}, ${(BLOOM_ALPHA * visibility).toFixed(3)})`,
     opacity: Number(((edged ? 0.92 : 1) * visibility).toFixed(3)),
-    haloScale: edged ? 1.7 : 2.4,
+    haloScale: edged ? HALO_SCALE_EDGED : HALO_SCALE_SOFT,
     edged,
   };
 }
@@ -498,10 +529,46 @@ export function moonPaint(geometry: MoonGeometry, condition: SkyCondition): Disc
     halo: `rgba(226, 232, 245, ${((edged ? 0.2 : 0.6) * visibility * lit).toFixed(3)})`,
     bloom: `rgba(226, 232, 245, ${(BLOOM_ALPHA * 0.8 * visibility * lit).toFixed(3)})`,
     opacity: Number(((edged ? 0.9 : 1) * visibility * lit).toFixed(3)),
-    haloScale: edged ? 1.7 : 2.4,
+    haloScale: edged ? HALO_SCALE_EDGED : HALO_SCALE_SOFT,
     edged,
   };
 }
+
+// ── The sweep's view of where a body can be ─────────────────────────────────
+
+/**
+ * Every position the disc can reach, on the grid the readability sweep uses.
+ *
+ * ONE DEFINITION, read by three callers — the contrast test, the readability
+ * derivation that picks the text colour, and the properties panel that prints
+ * what a chosen colour measures. It lived inline in the test until POT-3231,
+ * which was fine while the test was the only sweep; now that the panel quotes
+ * a number back to the user, the renderer and the test enumerating different
+ * suns would mean the panel reporting a sky nobody sees.
+ */
+export const CELESTIAL_SWEEP = { elevationStep: 10, azimuthStep: 20 } as const;
+
+export function celestialSweepPlacements(): CelestialPlacement[] {
+  const out: CelestialPlacement[] = [];
+  for (let elevation = 0; elevation <= 90; elevation += CELESTIAL_SWEEP.elevationStep) {
+    for (let azimuth = 0; azimuth < 360; azimuth += CELESTIAL_SWEEP.azimuthStep) {
+      const placement = celestialPlacement({ elevation, azimuth, aboveHorizon: true });
+      if (placement.visible) out.push(placement);
+    }
+  }
+  return out;
+}
+
+/**
+ * Box shapes the widget is actually used at. The disc is a circle in pixels,
+ * so the aspect decides how far it reaches in box fractions — which is why the
+ * sweep cannot pick one.
+ */
+export const CONTRAST_ASPECTS: readonly number[] = [420 / 300, 900 / 300, 300 / 420, 1];
+
+/** The furthest any part of a disc can reach, in units of the smaller side. */
+export const CELESTIAL_MAX_REACH =
+  CELESTIAL_BAND.radius * Math.max(HALO_SCALE_MAX, BLOOM_SCALE * BLOOM_PULSE[1]);
 
 // ── What it does to the sky under it ────────────────────────────────────────
 

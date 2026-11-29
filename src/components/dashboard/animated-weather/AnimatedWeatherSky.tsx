@@ -3,19 +3,22 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   SKY_DISSOLVE_SEC,
-  SKY_GLOW,
-  SKY_GLOW_COMPACT,
-  SKY_GLOW_WIDE,
+  SKY_FOG_COLOR,
+  SKY_GLOWS,
   cloudTints,
+  parseHex,
+  resolveAppearance,
   skyBaseGradient,
   skyColors,
+  skyFogAlpha,
+  skyFogBands,
   skyGlowGradient,
   skyScrimGradient,
-  type GlowGeometry,
   type SkyCondition,
-  type SkyPaletteId,
   type SkyPhase,
+  type SkyStyle,
 } from '@/lib/animatedWeather/sky';
+import { PARTICLE_COLORS } from '@/lib/animatedWeather/config';
 import {
   CLOUD_DEPTHS,
   CLOUD_NIGHT_SCALE,
@@ -94,12 +97,6 @@ import './AnimatedWeatherSky.css';
 // is the single biggest fill-rate cost here and is invisible.
 
 const MAX_DPR = 2;
-
-const GLOWS: Record<'default' | 'wide' | 'compact', GlowGeometry> = {
-  default: SKY_GLOW,
-  wide: SKY_GLOW_WIDE,
-  compact: SKY_GLOW_COMPACT,
-};
 
 interface Particle {
   kind: ParticleLayer['kind'];
@@ -326,15 +323,32 @@ function drawDrift(
   ctx.fill();
 }
 
+/**
+ * What each kind of particle is drawn in.
+ *
+ * `rain` and `snow` are user-choosable (the reference card's `rain_color` and
+ * `snow_color`); `spark` is the stars and the wind streaks, which are not. The
+ * stroke and fill are set PER KIND here rather than once per frame, which is
+ * what lets rain and snow differ — they used to share one frame-level stroke
+ * and one frame-level fill, so a sleety sky drew both from the same pair.
+ */
+export interface ParticlePaints {
+  rain: string;
+  snow: string;
+  spark: string;
+}
+
 function drawParticle(
   ctx: CanvasRenderingContext2D,
   p: Particle,
   tSec: number,
   height: number,
   yOff: number,
+  paints: ParticlePaints,
 ): void {
   switch (p.kind) {
     case 'rain': {
+      ctx.strokeStyle = paints.rain;
       if (p.splashT >= 0) {
         drawSplash(ctx, p, height, yOff);
         return;
@@ -354,6 +368,9 @@ function drawParticle(
       return;
     }
     case 'sleet': {
+      // Sleet is drawn as a short streak rather than a flake, so it takes the
+      // rain colour. The reference has no sleet field either.
+      ctx.strokeStyle = paints.rain;
       const len = Math.max(2, Math.abs(p.vy) * 0.03);
       ctx.globalAlpha = p.alpha;
       ctx.lineWidth = p.size;
@@ -414,6 +431,7 @@ function drawParticle(
     }
     default: {
       // snow
+      ctx.fillStyle = paints.snow;
       const past = p.spill > 0 ? Math.max(0, (p.y - height) / p.spill) : 0;
       ctx.globalAlpha = p.alpha * (1 - Math.min(1, past));
       ctx.beginPath();
@@ -435,9 +453,10 @@ interface ParticleCanvasProps {
    * it; the DOM tree owns where it goes.
    */
   spillRef: React.RefObject<HTMLCanvasElement | null>;
+  colors: ParticlePaints;
 }
 
-const ParticleCanvas: React.FC<ParticleCanvasProps> = ({ plan, width, height, moving, spillRef }) => {
+const ParticleCanvas: React.FC<ParticleCanvasProps> = ({ plan, width, height, moving, spillRef, colors }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const particlesRef = useRef<Particle[]>([]);
   const frameRef = useRef<number | null>(null);
@@ -505,19 +524,21 @@ const ParticleCanvas: React.FC<ParticleCanvasProps> = ({ plan, width, height, mo
       for (const c of [ctx, spillCtx]) {
         if (!c) continue;
         c.clearRect(0, 0, w, c === ctx ? h : SPILL_BAND_PX);
-        c.strokeStyle = '#eaf2ff';
-        c.fillStyle = '#f4f8ff';
+        // The frame-level pair is the stars and the wind streaks; every other
+        // kind sets its own in drawParticle.
+        c.strokeStyle = colors.spark;
+        c.fillStyle = colors.spark;
         c.lineCap = 'round';
       }
       // The drift goes down first, so a falling flake passes in FRONT of it.
-      drawDrift(ctx, w, h, driftRef.current, '#f4f8ff');
+      drawDrift(ctx, w, h, driftRef.current, colors.snow);
       for (const p of particlesRef.current) {
-        drawParticle(ctx, p, tSec, h, 0);
+        drawParticle(ctx, p, tSec, h, 0, colors);
         // Only what reaches the band is drawn twice, and the same geometry on
         // both contexts is what makes a streak crossing the edge continuous:
         // each canvas clips its own half of it.
         if (spillCtx && p.y + p.size > h - SPLASH_RISE_PX[1]) {
-          drawParticle(spillCtx, p, tSec, h, -h);
+          drawParticle(spillCtx, p, tSec, h, -h, colors);
         }
       }
       ctx.globalAlpha = 1;
@@ -610,7 +631,12 @@ const ParticleCanvas: React.FC<ParticleCanvasProps> = ({ plan, width, height, mo
       if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
       frameRef.current = null;
     };
-  }, [moving, width, height, layerKey, spill, spillRef, snowing]);
+    // `colors` belongs here: the frozen branch above paints exactly one frame,
+    // so without it a colour changed while the widget is off screen or on a
+    // still sky would not appear until something else re-ran the effect. Its
+    // identity is stable — the parent memoises it — so this does not restart
+    // the animation loop on every render.
+  }, [moving, width, height, layerKey, spill, spillRef, snowing, colors]);
 
   if (plan.particles.length === 0) return null;
   return <canvas ref={canvasRef} className="awx-canvas" aria-hidden="true" />;
@@ -650,15 +676,37 @@ export interface AnimatedWeatherSkyProps {
   motionAlways?: boolean;
   /** Seconds for the sky's cross-fade; 0 disables it. */
   dissolveSec?: number;
-  /** Which register the sky is painted in. See SKY_PALETTES. */
-  palette?: SkyPaletteId;
+  /**
+   * Which register the sky is painted in, and any colours the user chose.
+   *
+   * A bare palette id is still accepted — `SkyStyle` is the union — so this
+   * prop did not change shape for any caller that was only setting a palette.
+   */
+  palette?: SkyStyle;
+  /** What rain and snow are drawn in. See animatedWeatherParticleColors. */
+  particleColors?: ParticlePaints;
 }
 
 export const AnimatedWeatherSky: React.FC<AnimatedWeatherSkyProps> = ({
   condition, phase, plan, width, height, glow, moving, body, motionAlways, dissolveSec, palette,
+  particleColors,
 }) => {
+  const paints = particleColors ?? PARTICLE_COLORS;
+  // The fog band is a CSS gradient, so its colour travels as three channels for
+  // `rgba(var(--awx-fog-tint), var(--awx-fog-core))`. Substitution happens
+  // before the value is parsed, which is what keeps this working on the old
+  // WebViews the rest of this file is careful about.
+  //
+  // IT COMES OFF THE APPEARANCE, NOT A PROP, for the same reason the scrim
+  // direction does: the fog is in the contrast model now (POT-3328), so the
+  // colour painted here has to be the colour `sampleSkyAt` measured. A second
+  // channel for it would be a way for the two to disagree.
+  const fogTint = useMemo(() => {
+    const rgb = resolveAppearance(palette).fogColor ?? parseHex(SKY_FOG_COLOR)!;
+    return rgb.map(v => Math.round(v * 255)).join(', ');
+  }, [palette]);
   const colors = useMemo(() => skyColors(condition, phase, palette), [condition, phase, palette]);
-  const geometry = GLOWS[glow];
+  const geometry = SKY_GLOWS[glow];
   const seconds = dissolveSec ?? SKY_DISSOLVE_SEC;
   const key = `${condition}/${phase}`;
   const base = skyBaseGradient(colors);
@@ -766,21 +814,33 @@ export const AnimatedWeatherSky: React.FC<AnimatedWeatherSkyProps> = ({
           );
         })}
 
-        {Array.from({ length: plan.fogBands }).map((_, i) => (
+        {/* The geometry and the alpha are BOTH from sky.ts, because both are in
+          * the contrast model — see the fog header there. The bands used to
+          * carry their own numbers here and a `phase === 'night' ? 0.18 : 0.34`
+          * nothing measured, which is how `foggy` shipped at 2.19:1. */}
+        {skyFogBands(condition).slice(0, plan.fogBands).map((band, i) => (
           <div
             key={`fog-${i}`}
             className="awx-fog"
             style={{
-              top: `${34 + i * 26}%`,
-              height: `${26 + i * 10}%`,
+              top: `${band.top * 100}%`,
+              height: `${band.height * 100}%`,
               '--awx-period': `${34 + i * 13}s`,
               '--awx-delay': `${-i * 7}s`,
-              '--awx-fog-core': phase === 'night' ? 0.18 : 0.34,
+              '--awx-fog-core': skyFogAlpha(condition, phase),
+              '--awx-fog-tint': fogTint,
             } as React.CSSProperties}
           />
         ))}
 
-        <ParticleCanvas plan={plan} width={width} height={height} moving={moving} spillRef={spillRef} />
+        <ParticleCanvas
+          plan={plan}
+          width={width}
+          height={height}
+          moving={moving}
+          spillRef={spillRef}
+          colors={paints}
+        />
 
         {plan.lightning && (
           <div className="awx-lightning" style={{ '--awx-period': '11s' } as React.CSSProperties} />

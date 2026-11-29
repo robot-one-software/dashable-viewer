@@ -73,7 +73,15 @@ const SKIES: Record<SkyCondition, SkyDefinition> = {
   'windy':         { top: [0.445, 0.115, 244], mid: [0.495, 0.105, 236], bottom: [0.565, 0.090, 222], glow: [0.95, 0.050, 200], glowAlpha: 0.30, overcast: 0.1 },
   // Overcast family: blue-grey, the light is diffuse and comes from above.
   'cloudy':        { top: [0.43, 0.026, 250], mid: [0.475, 0.025, 248], bottom: [0.53, 0.024, 244], glow: [0.86, 0.016, 250], glowAlpha: 0.28, overcast: 0.8 },
-  'foggy':         { top: [0.44, 0.014, 212], mid: [0.48, 0.013, 214], bottom: [0.53, 0.012, 218], glow: [0.88, 0.010, 210], glowAlpha: 0.30, overcast: 0.9 },
+  // Darkened 10% from its authored 0.44/0.48/0.53 so the fog band has somewhere
+  // to live (POT-3328). At the authored lightness this was the BRIGHTEST sky in
+  // the overcast family — lighter than `cloudy`, which is not a thing anyone
+  // chose — and it measured 4.80:1 with no fog at all, leaving the band no room.
+  // Measured at the same point by day, it now sits where it belongs: cloudy
+  // 0.0977, foggy 0.0743, rainy 0.0710, and foggy WITH its band 0.1080, which is
+  // the brightest in the family. Fog reads as the bright thing it is, against a
+  // sky that is no longer competing with it.
+  'foggy':         { top: [0.396, 0.014, 212], mid: [0.432, 0.013, 214], bottom: [0.477, 0.012, 218], glow: [0.88, 0.010, 210], glowAlpha: 0.30, overcast: 0.9 },
   'light-rain':    { top: [0.42, 0.034, 246], mid: [0.48, 0.032, 243], bottom: [0.53, 0.030, 238], glow: [0.82, 0.020, 246], glowAlpha: 0.22, overcast: 0.85 },
   'rainy':         { top: [0.37, 0.032, 248], mid: [0.43, 0.032, 244], bottom: [0.48, 0.030, 240], glow: [0.78, 0.020, 246], glowAlpha: 0.18, overcast: 0.9 },
   'pouring':       { top: [0.30, 0.030, 250], mid: [0.36, 0.031, 246], bottom: [0.41, 0.030, 242], glow: [0.72, 0.020, 248], glowAlpha: 0.14, overcast: 1 },
@@ -150,6 +158,47 @@ export function oklchToSrgb(color: Oklch): [number, number, number] {
   return lin.map(v => encode(clamp(0, 1, v))) as [number, number, number];
 }
 
+/**
+ * The inverse: gamma-encoded sRGB in 0-1 back to OKLCH.
+ *
+ * Needed because a user picks a colour in hex and everything here reasons in
+ * OKLCH — the phase derivation, the palette bands, the cloud tints. Converting
+ * once on the way in means a chosen colour goes through exactly the same
+ * machinery an authored one does, rather than getting a second code path.
+ */
+export function srgbToOklch([r, g, b]: [number, number, number]): Oklch {
+  const lr = decode(r);
+  const lg = decode(g);
+  const lb = decode(b);
+  const l_ = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
+  const m_ = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
+  const s_ = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
+  const L = 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_;
+  const A = 1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_;
+  const B = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_;
+  const c = Math.hypot(A, B);
+  return [L, c, c < 1e-6 ? 0 : ((Math.atan2(B, A) * 180) / Math.PI + 360) % 360];
+}
+
+/**
+ * `#rgb` or `#rrggbb` to gamma-encoded sRGB in 0-1; anything else is `null`.
+ *
+ * DELIBERATELY NARROW. The repo's shared ColorPicker also offers
+ * `hsl(var(--primary))` and `transparent`, and neither can be measured: a theme
+ * token is whatever the dashboard's CSS says at paint time, and the contrast
+ * number next to the picker would be a guess. The panel says so and keeps the
+ * sky on its palette rather than silently rendering something unmeasured.
+ */
+export function parseHex(css: string | undefined | null): [number, number, number] | null {
+  if (typeof css !== 'string') return null;
+  const m = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(css.trim());
+  if (!m) return null;
+  const h = m[1];
+  const wide = h.length === 6;
+  const at = (i: number) => parseInt(wide ? h.slice(i * 2, i * 2 + 2) : h[i].repeat(2), 16) / 255;
+  return [at(0), at(1), at(2)];
+}
+
 const toByte = (v: number): number => Math.round(clamp(0, 1, v) * 255);
 
 export function toHex(rgb: [number, number, number]): string {
@@ -193,14 +242,54 @@ function toNight(c: Oklch, overcast: number): Oklch {
   return [l, c[1] * lerp(0.75, 0.5, overcast), lerpHue(c[2], 262, 0.45)];
 }
 
-function phaseSky(condition: SkyCondition, phase: SkyPhase, paletteId?: SkyPaletteId): PhasedSky {
-  const base = phaseSkyAuthored(condition, phase);
-  const palette = skyPalette(paletteId);
-  if (palette.id === 'vivid') return base;
+/**
+ * The phased sky, after the palette and any custom colour have had their say.
+ *
+ * Memoised, because the readability derivation samples it a few hundred times
+ * per sky and each miss costs a phase derivation plus three gamut-mapped OKLCH
+ * conversions. The key is the condition, the phase and the appearance's own key
+ * — see `resolveAppearance` — so nothing stale can be returned for a sky the
+ * user has just recoloured.
+ */
+const PHASE_SKY_CACHE = new Map<string, PhasedSky>();
+const PHASE_SKY_CACHE_MAX = 600;
+
+function phaseSky(condition: SkyCondition, phase: SkyPhase, style?: SkyStyle): PhasedSky {
+  const appearance = resolveAppearance(style);
+  const cacheKey = `${condition}|${phase}|${appearance.key}`;
+  const hit = PHASE_SKY_CACHE.get(cacheKey);
+  if (hit) return hit;
+  const out = computePhaseSky(condition, phase, appearance);
+  // A dashboard can only hold so many distinct appearances; this is a guard
+  // against unbounded growth from, say, a colour picker dragged through a
+  // thousand hues, not a considered eviction policy.
+  if (PHASE_SKY_CACHE.size >= PHASE_SKY_CACHE_MAX) PHASE_SKY_CACHE.clear();
+  PHASE_SKY_CACHE.set(cacheKey, out);
+  return out;
+}
+
+function computePhaseSky(condition: SkyCondition, phase: SkyPhase, appearance: ResolvedAppearance): PhasedSky {
+  const chosen = appearance.colors[skyFamilyOf(condition)];
+  const base = phaseSkyAuthored(
+    condition,
+    phase,
+    chosen ? customDefinition(SKIES[condition], chosen) : SKIES[condition],
+  );
+  const palette = appearance.palette;
+  // A CUSTOM COLOUR REPLACES THE PALETTE FOR THAT SKY, rather than being
+  // remapped into its band. Bill chose option 1 + 2 and explicitly ruled out
+  // option 3's lightness clamp — "he did not want the widget overruling his
+  // colour" — and a palette band IS that clamp under another name: `light`
+  // would drag a chosen midnight blue up to 0.8 lightness and hand back a
+  // colour nobody picked. So the band, the chroma multiplier and the lightness
+  // remap are all skipped here; what the palette still governs is the GLOW,
+  // which is a light source rather than sky, and every condition the user has
+  // not given a colour to.
+  if (palette.id === 'vivid' && !chosen) return base;
   return {
-    top: paletteStop(base.top, palette),
-    mid: paletteStop(base.mid, palette),
-    bottom: paletteStop(base.bottom, palette),
+    top: chosen ? base.top : paletteStop(base.top, palette),
+    mid: chosen ? base.mid : paletteStop(base.mid, palette),
+    bottom: chosen ? base.bottom : paletteStop(base.bottom, palette),
     // The glow keeps its own hue and is only scaled: it is a light source, and
     // remapping its lightness into the sky's band would turn it into sky.
     glow: [base.glow[0], base.glow[1] * palette.chroma, base.glow[2]],
@@ -209,8 +298,36 @@ function phaseSky(condition: SkyCondition, phase: SkyPhase, paletteId?: SkyPalet
   };
 }
 
-function phaseSkyAuthored(condition: SkyCondition, phase: SkyPhase): PhasedSky {
-  const s = SKIES[condition];
+/**
+ * One chosen colour, as a whole sky.
+ *
+ * A sky is three stops and the user picks one colour, so the other two have to
+ * come from somewhere. They come from the AUTHORED SKY'S OWN SHAPE: the chosen
+ * colour becomes the mid stop exactly — `stop(base.mid)` is the identity, which
+ * is what makes "the colour I picked" literally present — and the top and
+ * bottom keep their authored offsets in lightness, their authored ratio in
+ * chroma and their authored offsets in hue.
+ *
+ * That is the whole reason this is not twelve colour inputs wired to twelve
+ * fields. The gradient that makes a sky read as sky — deeper overhead, luminous
+ * toward the horizon, a storm's violet lean — is a relationship between the
+ * stops, not any one of their values. Preserving the relationship and moving
+ * the anchor keeps every sky a sky and still honours the choice.
+ *
+ * `overcast` and `glowAlpha` are untouched: those are facts about the weather,
+ * not about the colour.
+ */
+function customDefinition(base: SkyDefinition, chosen: Oklch): SkyDefinition {
+  const anchor = base.mid;
+  const stop = (s: Oklch): Oklch => [
+    clamp(0.02, 0.98, chosen[0] + (s[0] - anchor[0])),
+    Math.max(0, anchor[1] > 1e-6 ? chosen[1] * (s[1] / anchor[1]) : chosen[1]),
+    (chosen[2] + (s[2] - anchor[2]) + 360) % 360,
+  ];
+  return { ...base, top: stop(base.top), mid: stop(base.mid), bottom: stop(base.bottom) };
+}
+
+function phaseSkyAuthored(condition: SkyCondition, phase: SkyPhase, s: SkyDefinition): PhasedSky {
   const strength = 1 - s.overcast * 0.7;
   const base: PhasedSky = {
     top: s.top, mid: s.mid, bottom: s.bottom,
@@ -264,27 +381,81 @@ function phaseSkyAuthored(condition: SkyCondition, phase: SkyPhase): PhasedSky {
 
 /**
  * Scrim tint: the sky's own hue, very dark, so the lower sky deepens rather
- * than greys — or very light, on a palette whose text is dark.
+ * than greys — or very light, on a sky whose text is dark.
  *
  * The scrim exists to push the lower sky AWAY from the text colour, which is
  * the same job in both directions. A dark scrim under dark text would be the
- * one place a light palette actively worked against itself.
+ * one place a light sky actively worked against itself.
+ *
+ * The direction is now a property of the APPEARANCE rather than of the palette
+ * alone, because the text colour is derived (see readability.ts) and the scrim
+ * has to follow whichever way that came out. `resolveAppearance` defaults it to
+ * the palette's, so nothing changes for a sky with no custom colour.
  */
-function scrimColor(top: Oklch, paletteId?: SkyPaletteId): Oklch {
-  const palette = skyPalette(paletteId);
-  return palette.scrim === 'lighten'
+function scrimColor(top: Oklch, style?: SkyStyle): Oklch {
+  return resolveAppearance(style).scrim === 'lighten'
     ? [0.99, Math.min(0.02, top[1] * 0.3), top[2]]
     : [0.16, Math.min(0.04, top[1] * 0.6), top[2]];
 }
 
-export function skyColors(condition: SkyCondition, phase: SkyPhase, palette?: SkyPaletteId): SkyColors {
-  const p = phaseSky(condition, phase, palette);
+/**
+ * One sky, already in sRGB, which is the form both the CSS and the sampler
+ * need.
+ *
+ * ONE CONVERSION PER SKY, NOT ONE PER SAMPLE. `oklchToSrgb` carries a 24-step
+ * binary search to bring an out-of-gamut colour back in, and the readability
+ * sweep asks for a few hundred samples of the same sky in a row — so this used
+ * to run five gamut searches, a string format and a regex parse per sample.
+ * Caching it is what makes the sweep affordable in the properties panel, where
+ * it runs over all sixty skies rather than the one on screen.
+ *
+ * It also closes a gap rather than only saving time: `skyColors` is built from
+ * this too, so the colours the browser paints and the colours the sweep
+ * measures are now the same numbers rather than two conversions of the same
+ * OKLCH that are expected to agree.
+ */
+interface SampledSky {
+  top: [number, number, number];
+  mid: [number, number, number];
+  bottom: [number, number, number];
+  scrim: [number, number, number];
+  scrimAlpha: number;
+  glow: [number, number, number];
+  glowAlpha: number;
+  /** The fog bands' colour — the default, or whatever the user chose. */
+  fog: [number, number, number];
+}
+
+const SAMPLED_SKY_CACHE = new Map<string, SampledSky>();
+
+function sampledSky(condition: SkyCondition, phase: SkyPhase, style?: SkyStyle): SampledSky {
+  const cacheKey = `${condition}|${phase}|${resolveAppearance(style).key}`;
+  const hit = SAMPLED_SKY_CACHE.get(cacheKey);
+  if (hit) return hit;
+  const p = phaseSky(condition, phase, style);
+  const out: SampledSky = {
+    top: oklchToSrgb(p.top),
+    mid: oklchToSrgb(p.mid),
+    bottom: oklchToSrgb(p.bottom),
+    scrim: oklchToSrgb(scrimColor(p.top, style)),
+    scrimAlpha: p.scrimAlpha,
+    glow: oklchToSrgb(p.glow),
+    glowAlpha: p.glowAlpha,
+    fog: resolveAppearance(style).fogColor ?? SKY_FOG_RGB,
+  };
+  if (SAMPLED_SKY_CACHE.size >= PHASE_SKY_CACHE_MAX) SAMPLED_SKY_CACHE.clear();
+  SAMPLED_SKY_CACHE.set(cacheKey, out);
+  return out;
+}
+
+export function skyColors(condition: SkyCondition, phase: SkyPhase, palette?: SkyStyle): SkyColors {
+  const s = sampledSky(condition, phase, palette);
   return {
-    top: toHex(oklchToSrgb(p.top)),
-    mid: toHex(oklchToSrgb(p.mid)),
-    bottom: toHex(oklchToSrgb(p.bottom)),
-    glow: toRgba(oklchToSrgb(p.glow), p.glowAlpha),
-    scrim: toRgba(oklchToSrgb(scrimColor(p.top, palette)), p.scrimAlpha),
+    top: toHex(s.top),
+    mid: toHex(s.mid),
+    bottom: toHex(s.bottom),
+    glow: toRgba(s.glow, s.glowAlpha),
+    scrim: toRgba(s.scrim, s.scrimAlpha),
   };
 }
 
@@ -303,6 +474,24 @@ export function skyColors(condition: SkyCondition, phase: SkyPhase, palette?: Sk
  * token, so one sweep per palette still covers both Dashable themes.
  */
 export const SKY_TEXT: Oklch = [0.985, 0.006, 250];
+
+/**
+ * The other one: near-black with the same whisper of cool tint the white has.
+ *
+ * These two are THE ONLY TEXT COLOURS THE WIDGET WILL EVER DRAW, and that is
+ * the load-bearing half of Bill's "work the text colour out for me". A chosen
+ * sky moves the background anywhere in the gamut; the text moves between two
+ * known values, both of which have been swept. The derivation in
+ * readability.ts picks between them — it never invents a third.
+ */
+export const SKY_TEXT_DARK: Oklch = [0.26, 0.012, 250];
+
+/** Both candidates, light first, in the order the derivation prefers them. */
+export const SKY_TEXT_CANDIDATES: readonly { text: Oklch; scrim: ScrimDirection }[] = [
+  { text: SKY_TEXT, scrim: 'darken' },
+  { text: SKY_TEXT_DARK, scrim: 'lighten' },
+];
+
 /** Secondary text is the primary colour at this opacity. */
 export const SKY_TEXT_SECONDARY_ALPHA = 0.8;
 
@@ -342,9 +531,17 @@ export interface SkyPalette {
   chroma: number;
   /** Multiplier on the glow's alpha. */
   glowAlpha: number;
-  /** Text, and whether the scrim darkens the lower sky or lightens it. */
+  /**
+   * Text, and whether the scrim darkens the lower sky or lightens it.
+   *
+   * These are the palette's PREFERENCE rather than the last word: the
+   * derivation in readability.ts keeps them whenever they clear AA on the sky
+   * actually being painted, and only flips to the other candidate when a
+   * chosen colour has made them fail. That rule is what makes a palette with
+   * no custom colours render exactly as it did before POT-3231.
+   */
   text: Oklch;
-  scrim: 'darken' | 'lighten';
+  scrim: ScrimDirection;
 }
 
 /**
@@ -404,8 +601,7 @@ export const SKY_PALETTES: readonly SkyPalette[] = [
     lightness: [0.8, 0.96],
     chroma: 0.3,
     glowAlpha: 0.5,
-    // Near-black with the same whisper of cool tint the white has.
-    text: [0.26, 0.012, 250],
+    text: SKY_TEXT_DARK,
     scrim: 'lighten',
   },
 ];
@@ -417,8 +613,193 @@ export function skyPalette(id: SkyPaletteId | undefined | null): SkyPalette {
 }
 
 /** The text colour a palette reads its readouts in. */
-export function skyTextHex(id: SkyPaletteId | undefined | null): string {
-  return toHex(oklchToSrgb(skyPalette(id).text));
+export function skyTextHex(id: SkyStyle): string {
+  return toHex(oklchToSrgb(resolveAppearance(id).palette.text));
+}
+
+// ── Custom colours ──────────────────────────────────────────────────────────
+//
+// Bill: *"possibly even a way to choose all the colours"*, and when the
+// readability question was put to him: *"Let me pick any sky colour, show me
+// what it measures, work the text colour out for me"* (POT-3231, 2026-11-26).
+//
+// Three decisions follow from that sentence, and they are the whole design:
+//
+//   1. ANY colour is choosable. No clamp, no band, no hue-only picker. The
+//      option that preserved the contrast guarantee completely was the one he
+//      turned down, because it meant the widget overruling his choice.
+//   2. The choice is MEASURED and the number is shown next to the picker.
+//      `readability.ts` runs the same sweep the contrast test runs, over the
+//      same regions, and the panel prints what it finds.
+//   3. The TEXT is derived, not offered. The reference card has `text_color`
+//      and `temperature_color`; neither is here, and that is deliberate rather
+//      than unfinished. A chosen sky with a chosen text over it is two
+//      independent choices multiplying into one unreadable result, and the one
+//      thing this widget cannot do is be unreadable on a kitchen wall.
+//
+// SIX SKY COLOURS, NOT FIFTEEN. The reference groups its skies into six
+// `*_bg` fields and fifteen pickers would be a wall of inputs nobody fills in.
+// The seventh here, `clearNight`, is ours: our clear night sky is its own
+// authored condition rather than a phase of `sunny`, so without a key for it a
+// user who recoloured the clear sky would watch their colour vanish at dusk.
+
+export type ScrimDirection = 'darken' | 'lighten';
+
+/** The groups a sky colour can be chosen for. */
+export const SKY_FAMILIES = ['sunny', 'cloudy', 'rainy', 'stormy', 'snowy', 'windy', 'clearNight'] as const;
+
+export type SkyFamily = typeof SKY_FAMILIES[number];
+
+const FAMILY_OF: Record<SkyCondition, SkyFamily> = {
+  'sunny': 'sunny', 'partly-cloudy': 'sunny',
+  'windy': 'windy',
+  'cloudy': 'cloudy', 'foggy': 'cloudy',
+  'light-rain': 'rainy', 'rainy': 'rainy', 'pouring': 'rainy',
+  'stormy': 'stormy', 'snowy-stormy': 'stormy', 'sleety-stormy': 'stormy',
+  'snowy': 'snowy', 'snowy-rainy': 'snowy', 'sleety': 'snowy',
+  'clear-night': 'clearNight',
+};
+
+/** Which colour group a condition takes its sky from. */
+export function skyFamilyOf(condition: SkyCondition): SkyFamily {
+  return FAMILY_OF[condition] ?? 'sunny';
+}
+
+/** The conditions one chosen colour covers, for the panel's own wording. */
+export function conditionsInFamily(family: SkyFamily): SkyCondition[] {
+  return SKY_CONDITIONS.filter(c => FAMILY_OF[c] === family);
+}
+
+/**
+ * Everything that decides what a sky looks like: the palette, any chosen
+ * colours, and the scrim direction the derived text needs.
+ *
+ * `scrim` is not a user setting. It is how `readability.ts` evaluates its two
+ * candidates — light text with a darkening scrim, dark text with a lightening
+ * one — as two complete, self-consistent skies rather than as a circular
+ * dependency between the text and the background it is measured against.
+ */
+export interface SkyAppearance {
+  palette?: SkyPaletteId;
+  /** Chosen sky colours, as `#rgb` or `#rrggbb`. Unparseable entries are ignored. */
+  colors?: Partial<Record<SkyFamily, string | undefined>>;
+  scrim?: ScrimDirection;
+  /** The sun's own colour, which the contrast sweep composites under the text. */
+  sunColor?: string;
+  /**
+   * The fog bands' colour, which the contrast sweep composites over the sky.
+   *
+   * It is an APPEARANCE rather than a particle colour, unlike the rain and the
+   * snow, because the fog is a wide low-alpha wash over the readouts and the
+   * other two are specks. Rain and snow stay out of `sampleSkyAt` for the same
+   * reason the clouds do; fog cannot, and POT-3328 is what that cost.
+   */
+  fogColor?: string;
+}
+
+/**
+ * A palette id or a full appearance. Every public function here takes this, so
+ * the hundreds of existing call sites that pass a bare palette id keep working.
+ */
+export type SkyStyle = SkyPaletteId | SkyAppearance | null | undefined;
+
+export interface ResolvedAppearance {
+  palette: SkyPalette;
+  /** Only the entries that parsed. */
+  colors: Partial<Record<SkyFamily, Oklch>>;
+  /** The same entries as normalised hex, so `withScrim` can rebuild the input. */
+  hex: Partial<Record<SkyFamily, string>>;
+  scrim: ScrimDirection;
+  sunColor: [number, number, number] | null;
+  sunColorHex: string | undefined;
+  fogColor: [number, number, number] | null;
+  fogColorHex: string | undefined;
+  /** Stable identity, for the phased-sky cache. */
+  key: string;
+}
+
+const RESOLVED_BY_OBJECT = new WeakMap<object, ResolvedAppearance>();
+const RESOLVED_BY_ID = new Map<string, ResolvedAppearance>();
+
+/**
+ * Normalise a style into something the sampling functions can read, and cache
+ * it — by object identity for an appearance, by id for a bare palette.
+ *
+ * The cache matters because `resolveAppearance` is called from inside
+ * `phaseSky` and `scrimColor`, which the readability sweep hits a few hundred
+ * times per sky. The WeakMap keeps a recoloured widget from pinning memory.
+ */
+export function resolveAppearance(style: SkyStyle): ResolvedAppearance {
+  if (style && typeof style === 'object') {
+    const hit = RESOLVED_BY_OBJECT.get(style);
+    if (hit) return hit;
+    const palette = skyPalette(style.palette);
+    const colors: Partial<Record<SkyFamily, Oklch>> = {};
+    const hex: Partial<Record<SkyFamily, string>> = {};
+    const parts: string[] = [palette.id];
+    for (const family of SKY_FAMILIES) {
+      const rgb = parseHex(style.colors?.[family]);
+      if (!rgb) continue;
+      colors[family] = srgbToOklch(rgb);
+      hex[family] = toHex(rgb);
+      parts.push(`${family}:${hex[family]}`);
+    }
+    const scrim = style.scrim ?? palette.scrim;
+    const sunColor = parseHex(style.sunColor);
+    const sunColorHex = sunColor ? toHex(sunColor) : undefined;
+    const fogColor = parseHex(style.fogColor);
+    const fogColorHex = fogColor ? toHex(fogColor) : undefined;
+    parts.push(`scrim:${scrim}`, `sun:${sunColorHex ?? '-'}`, `fog:${fogColorHex ?? '-'}`);
+    const out: ResolvedAppearance = {
+      palette, colors, hex, scrim, sunColor, sunColorHex, fogColor, fogColorHex,
+      key: parts.join('/'),
+    };
+    RESOLVED_BY_OBJECT.set(style, out);
+    return out;
+  }
+  const palette = skyPalette(style ?? null);
+  const hit = RESOLVED_BY_ID.get(palette.id);
+  if (hit) return hit;
+  const out: ResolvedAppearance = {
+    palette, colors: {}, hex: {}, scrim: palette.scrim,
+    sunColor: null, sunColorHex: undefined,
+    fogColor: null, fogColorHex: undefined, key: palette.id,
+  };
+  RESOLVED_BY_ID.set(palette.id, out);
+  return out;
+}
+
+const SCRIM_VARIANTS = new Map<string, SkyAppearance>();
+
+/**
+ * The same appearance with the scrim forced one way.
+ *
+ * `readability.ts` needs this to measure its two candidates as two complete
+ * skies. It is memoised on the appearance's own key, which matters for more
+ * than allocation: `resolveAppearance` caches by object identity, so a fresh
+ * object per measurement would miss that cache AND the phased-sky cache behind
+ * it, and the sweep would get about 20x slower while looking correct.
+ */
+export function withScrim(style: SkyStyle, scrim: ScrimDirection): SkyStyle {
+  const resolved = resolveAppearance(style);
+  if (resolved.scrim === scrim) return style;
+  const key = `${resolved.key}|${scrim}`;
+  const cached = SCRIM_VARIANTS.get(key);
+  if (cached) return cached;
+  const variant: SkyAppearance = {
+    palette: resolved.palette.id,
+    colors: resolved.hex,
+    scrim,
+    sunColor: resolved.sunColorHex,
+    fogColor: resolved.fogColorHex,
+  };
+  SCRIM_VARIANTS.set(key, variant);
+  return variant;
+}
+
+/** Does this appearance override any sky colour at all? */
+export function hasCustomSkyColors(style: SkyStyle): boolean {
+  return Object.keys(resolveAppearance(style).colors).length > 0;
 }
 
 /**
@@ -474,6 +855,23 @@ export const SKY_GLOW_WIDE: GlowGeometry = { rx: 0.40, ry: 0.64, cx: 0.86, cy: 0
  */
 export const SKY_GLOW_COMPACT: GlowGeometry = { rx: 0.24, ry: 0.95, cx: 0.86, cy: 0.5, fade: 0.64, coreScale: 0.58 };
 
+export type SkyGlowName = 'default' | 'wide' | 'compact';
+
+/**
+ * The glow a layout asks for, as geometry.
+ *
+ * `computeLayout` returns a NAME and both the renderer and the readability
+ * derivation need the geometry behind it, so the mapping lives here rather
+ * than once in each of them. It was inline in AnimatedWeatherSky until the
+ * derivation needed it too — and a widget measuring one sun while drawing
+ * another is the exact failure the shared `glowStops` exists to prevent.
+ */
+export const SKY_GLOWS: Readonly<Record<SkyGlowName, GlowGeometry>> = {
+  default: SKY_GLOW,
+  wide: SKY_GLOW_WIDE,
+  compact: SKY_GLOW_COMPACT,
+};
+
 /** How far inside the halo's fade the tight core finishes. */
 const GLOW_CORE_FADE = 0.9;
 
@@ -510,38 +908,182 @@ export function skyScrimGradient(c: SkyColors): string {
   return `linear-gradient(to bottom, transparent ${Math.round(SKY_SCRIM_START * 100)}%, ${c.scrim} 100%)`;
 }
 
-function parseRgba(rgba: string): { rgb: [number, number, number]; alpha: number } {
-  const [r, g, b, a] = (rgba.match(/[\d.]+/g) || []).map(Number);
-  return { rgb: [r / 255, g / 255, b / 255], alpha: a ?? 1 };
+// ── Fog ─────────────────────────────────────────────────────────────────────
+//
+// THE FOG IS A SKY LAYER, AND IT IS IN THE SAMPLER. It did not used to be, and
+// that was a hole in the whole readability guarantee rather than a rough edge
+// (POT-3328). `sampleSkyAt` composited the gradient, the scrim and the glow;
+// the fog was two DOM elements the sampler knew nothing about, drawn OVER the
+// readouts at 0.34 alpha. Measured 2026-11-26 against master at 73ccda47 with
+// the real band geometry: 2.69:1 under one band, and 2.19:1 at y=0.60 in the
+// stacked layout, where the two bands MET and composited to very nearly twice
+// their own alpha. Against the 4.5:1 this widget's own test asserts everywhere
+// else.
+//
+// THE ALPHA IS THE WHOLE FIX, and the geometry is deliberately not. Three
+// things forced that:
+//
+//   * The readouts are everywhere. `textRegions('stack')` covers y 0.06-0.97
+//     at x 0.03-0.55 and the full width below 0.60, so there is no band
+//     position that is "out of the way" the way CLOUD_SKY_FRACTION puts the
+//     whole cloud field above the second tier.
+//   * The band reaches every x anyway. It is 200% wide at `left: -50%` with its
+//     core plateau from 30% to 70% — x -0.14 to 1.14 of the box — and
+//     `awx-roll` slides it another ±12% of its own width, so over one 34-47 s
+//     cycle the plateau passes over every readout at full strength. Narrowing
+//     the plateau or slowing the roll buys nothing: even still, it covers
+//     x 0.34-0.66, which is inside both of the stacked layout's regions.
+//   * No text colour survives a swing. The band takes a readout from 0 to full
+//     alpha and back every cycle, so light text fails at the peak and dark text
+//     fails in the trough. `skyReadability` picks between two colours; it cannot
+//     pick one that works at both ends. That is why the readability derivation
+//     could not absorb this and the alpha had to come down.
+//
+// So the alpha is a CEILING, flat per phase, and the model applies it at every
+// y rather than only inside the bands. Flat and y-independent is the point, not
+// a simplification: it makes the guarantee independent of the band geometry,
+// the blur radius and the box height, so no later change to any of those can
+// quietly invalidate it. Nothing is given up by it either — the binding point
+// was always inside the bands (y=0.40 by day), so the ceiling is the same
+// number a y-shaped profile would have had to use there.
+//
+// It is a ceiling in a second direction too, and deliberately: `motionPlan`
+// draws no fog at all on a still widget (`aniWeatherMotion: 'off'`, or a device
+// asking for reduced motion), while `sampleSkyAt` charges for it regardless. So
+// the number the panel prints for a foggy sky is the moving case, which is the
+// only one that can be the worse of the two.
+//
+// The numbers come from a sweep, not from taste: the largest flat wash that
+// keeps every palette's own text at 4.5:1 at every point in every text region,
+// in all three (layout, sun) cases, with the sun and the full moon composited
+// in. Against THIS sky, measured 2026-11-26, the ceiling is dawn 0.120, day
+// 0.115, dusk 0.130, night 0.300, and the three lit phases sit about 10% under
+// that — so the sweep in tests/unit/animatedWeatherSky.test.ts has margin
+// rather than passing on the nose. `SKY_FOG_ALPHA` has the night exception.
+//
+// AND THE SKY UNDER IT MOVED, which is the other half of this and the reason
+// those ceilings are what they are. At its authored 0.44/0.48/0.53 the foggy
+// sky measured 4.80:1 with no fog at all, so the ceiling was 0.030 by day — a
+// wash of 0.0099 in luminance against the 0.1447 that shipped, which is to say
+// invisible, which is to say `foggy` would have become `cloudy` with a label on
+// it. Darkening the sky is the only lever that buys the fog back, because the
+// contrast budget and the fog density are the same budget: whatever headroom
+// the sky has, the ceiling spends it.
+//
+// Ten per cent is where that stops, and the limit is the FAMILY rather than the
+// contrast. Measured at one point by day: cloudy 0.0977, foggy 0.0743, rainy
+// 0.0710 — so a 10% darkening puts foggy between its neighbours, where it
+// belongs, while the band takes the composite to 0.1080, the brightest in the
+// family. At 20% the bare sky falls to 0.0523, BELOW rainy and heading for
+// pouring: a foggy day rendering darker than a rainy one, which is the same
+// species of error as the authored sky being lighter than `cloudy` and is why
+// 20% was not taken. POT-3328 has the full table.
+export interface FogBand {
+  /** Fraction of the box height, from the top. */
+  top: number;
+  height: number;
+}
+
+/**
+ * The bands, as the renderer draws them. ADJACENT AND NON-OVERLAPPING, which is
+ * what makes the flat ceiling above a true bound: two disjoint bands at the same
+ * alpha still sum to that alpha after the blur spreads their shared edge, so the
+ * drawn fog can never exceed `skyFogAlpha` anywhere. An overlapping pair would
+ * composite to nearly twice it — which is exactly what the shipped geometry did
+ * at y=0.60, and why the worst point was there.
+ */
+export const SKY_FOG_BANDS: readonly FogBand[] = [
+  { top: 0.34, height: 0.26 },
+  { top: 0.60, height: 0.36 },
+];
+
+/**
+ * Fog with nothing configured. Also the `--awx-fog-tint` fallback in
+ * AnimatedWeatherSky.css — keep the two in step.
+ */
+export const SKY_FOG_COLOR = '#e2e8f0';
+const SKY_FOG_RGB = parseHex(SKY_FOG_COLOR)!;
+
+/**
+ * What the fog is drawn at, per phase. See the header above for where these
+ * come from; they are measured against the contrast sweep rather than chosen.
+ *
+ * THE THREE LIT PHASES TAKE THE CEILING. NIGHT DOES NOT, and the difference is
+ * the point rather than an inconsistency. Dawn, day and dusk are
+ * contrast-starved — the fog there is as much as the sky can carry and still
+ * clear AA, so the measured ceiling IS the design. Night was never starved:
+ * 0.18 measured 5.96:1 before any of this and sits at 40% of its own 0.300
+ * ceiling. Raising it to that ceiling because the headroom exists would make a
+ * foggy night LIGHTER than the one that shipped — measured, mean sRGB 65 → 72
+ * over the whole widget — which is engineering a phase that had nothing wrong
+ * with it. So night keeps the value it was authored with.
+ */
+export const SKY_FOG_ALPHA: Readonly<Record<SkyPhase, number>> = {
+  dawn: 0.108,
+  day: 0.103,
+  dusk: 0.117,
+  night: 0.180,
+};
+
+/** Which skies draw fog at all. `motionPlan` takes its band count from here. */
+const FOGGY: ReadonlySet<SkyCondition> = new Set<SkyCondition>(['foggy']);
+
+/** The bands this condition draws — empty for the fourteen that draw none. */
+export function skyFogBands(condition: SkyCondition): readonly FogBand[] {
+  return FOGGY.has(condition) ? SKY_FOG_BANDS : [];
+}
+
+/**
+ * The fog's alpha for one sky, which is both what the renderer paints and what
+ * the sampler composites. Zero where no fog is drawn.
+ */
+export function skyFogAlpha(condition: SkyCondition, phase: SkyPhase): number {
+  return FOGGY.has(condition) ? SKY_FOG_ALPHA[phase] : 0;
 }
 
 /**
  * The sky colour at a vertical position (0 = top, 1 = bottom), ignoring the
- * glow.
+ * glow and the fog.
+ *
+ * `sampleSkyAt` is the one to measure contrast with — this is the bare vertical
+ * gradient and scrim, and is kept for the tests that assert the gradient's own
+ * shape.
  */
 export function sampleSky(
   condition: SkyCondition,
   phase: SkyPhase,
   y: number,
-  palette?: SkyPaletteId,
+  palette?: SkyStyle,
 ): [number, number, number] {
-  const p = phaseSky(condition, phase, palette);
-  const top = oklchToSrgb(p.top);
-  const mid = oklchToSrgb(p.mid);
-  const bottom = oklchToSrgb(p.bottom);
-  const base = y <= SKY_MID_STOP
-    ? composite(top, mid, y / SKY_MID_STOP)
-    : composite(mid, bottom, (y - SKY_MID_STOP) / (1 - SKY_MID_STOP));
-  const scrimT = clamp(0, 1, (y - SKY_SCRIM_START) / (1 - SKY_SCRIM_START));
-  return composite(base, oklchToSrgb(scrimColor(p.top, palette)), p.scrimAlpha * scrimT);
+  const s = sampledSky(condition, phase, palette);
+  return composite(baseSky(s, y), s.scrim, s.scrimAlpha * scrimRamp(y));
+}
+
+/** The vertical gradient at y, before anything is drawn over it. */
+function baseSky(s: SampledSky, y: number): [number, number, number] {
+  return y <= SKY_MID_STOP
+    ? composite(s.top, s.mid, y / SKY_MID_STOP)
+    : composite(s.mid, s.bottom, (y - SKY_MID_STOP) / (1 - SKY_MID_STOP));
+}
+
+/** How far into the scrim's ramp y is, 0 above SKY_SCRIM_START and 1 at the foot. */
+function scrimRamp(y: number): number {
+  return clamp(0, 1, (y - SKY_SCRIM_START) / (1 - SKY_SCRIM_START));
 }
 
 /**
- * The sky colour at a point (x, y as fractions of the box), including the glow,
- * the way CSS paints it: each stop's alpha falls linearly to 0 at its `fade`
- * fraction of its own ellipse radius, composited over the base and the scrim in
- * paint order — the halo first, then the tight core over it, which is how the
- * pair gets brighter in the middle than either stop alone.
+ * The sky colour at a point (x, y as fractions of the box), including the fog
+ * and the glow, the way CSS paints it: each glow stop's alpha falls linearly to
+ * 0 at its `fade` fraction of its own ellipse radius, composited over the base
+ * and the scrim in paint order — the halo first, then the tight core over it,
+ * which is how the pair gets brighter in the middle than either stop alone.
+ *
+ * THE FOG GOES UNDER THE SCRIM because that is where it is painted: the scrim
+ * is the last layer in SkyBackdrop, over the clouds, the fog and the particles.
+ * The glow keeps the position the shipped model gave it — over the scrim rather
+ * than under it — which is not the paint order but is the conservative side of
+ * it in both scrim directions, and moving it would shift all sixty skies'
+ * numbers for reasons that have nothing to do with fog.
  */
 export function sampleSkyAt(
   condition: SkyCondition,
@@ -549,16 +1091,19 @@ export function sampleSkyAt(
   x: number,
   y: number,
   glow: GlowGeometry = SKY_GLOW,
-  palette?: SkyPaletteId,
+  palette?: SkyStyle,
 ): [number, number, number] {
-  let out = sampleSky(condition, phase, y, palette);
-  const { rgb, alpha } = parseRgba(skyColors(condition, phase, palette).glow);
+  const s = sampledSky(condition, phase, palette);
+  let out = baseSky(s, y);
+  const fog = skyFogAlpha(condition, phase);
+  if (fog > 0) out = composite(out, s.fog, fog);
+  out = composite(out, s.scrim, s.scrimAlpha * scrimRamp(y));
   // Painted back to front: `glowStops` is in CSS background order (first on
   // top), so composite it in reverse.
   for (const stop of glowStops(glow).slice().reverse()) {
     const d = Math.hypot((x - glow.cx) / stop.rx, (y - glow.cy) / stop.ry);
-    const a = d < stop.fade ? alpha * (1 - d / stop.fade) : 0;
-    if (a > 0) out = composite(out, rgb, a);
+    const a = d < stop.fade ? s.glowAlpha * (1 - d / stop.fade) : 0;
+    if (a > 0) out = composite(out, s.glow, a);
   }
   return out;
 }
@@ -590,7 +1135,7 @@ export function cloudTints(
   phase: SkyPhase,
   depths: readonly { alpha: number; tintMix: number }[],
   nightScale: number,
-  palette?: SkyPaletteId,
+  palette?: SkyStyle,
 ): CloudTint[] {
   const p = phaseSky(condition, phase, palette);
   // A near-white of the sky's own hue, not pure white: a neutral cloud on a

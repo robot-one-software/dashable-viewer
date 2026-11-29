@@ -1075,6 +1075,48 @@ export interface WidgetConfig {
    */
   aniWeatherPalette?: 'vivid' | 'soft' | 'dark' | 'light';
   /**
+   * Chosen sky colours, by weather group, as `#rgb` or `#rrggbb`.
+   *
+   * Seven keys — `sunny`, `cloudy`, `rainy`, `stormy`, `snowy`, `windy`,
+   * `clearNight` — each covering several of the fifteen conditions; see
+   * SKY_FAMILIES. The chosen colour becomes that sky's middle, the other two
+   * stops keep their authored relationship to it, and the time-of-day
+   * derivation then runs on top, so a recoloured sky still moves with the sun.
+   *
+   * A colour here REPLACES the palette for its own group rather than being
+   * remapped into the palette's lightness band. Bill's call: the band would be
+   * the widget overruling the colour he picked.
+   *
+   * ANYTHING UNPARSEABLE IS IGNORED, including the shared ColorPicker's
+   * `hsl(var(--primary))` and `transparent` presets. A theme token cannot be
+   * measured, and the properties panel prints a contrast number for every
+   * choice, so a colour that cannot be measured is one the sky will not use.
+   */
+  aniWeatherSkyColors?: Partial<Record<string, string>>;
+  /**
+   * The sun disc's colour. Still warms toward the horizon — the warm shift is
+   * applied as a ratio of whatever colour is chosen.
+   *
+   * This one feeds the contrast sweep: `sunPaint` is what the readability
+   * derivation composites under the readouts, so a white-hot sun shows up in
+   * the number the panel prints rather than only on the wall.
+   */
+  aniWeatherSunColor?: string;
+  /** Rain and sleet streaks. Defaults to PARTICLE_COLORS.rain. */
+  aniWeatherRainColor?: string;
+  /** Flakes and the drift they settle into. Defaults to PARTICLE_COLORS.snow. */
+  aniWeatherSnowColor?: string;
+  /**
+   * The rolling fog bands. Defaults to SKY_FOG_COLOR.
+   *
+   * PART OF THE MEASURED READABILITY GUARANTEE, as of POT-3328. It travels in
+   * the sky appearance rather than with the rain and the snow, because the fog
+   * is a wide wash over the readouts rather than specks: `sampleSkyAt`
+   * composites it, so this colour moves the number the panel prints. The alpha
+   * it is drawn at is the widget's, not the user's — see SKY_FOG_ALPHA.
+   */
+  aniWeatherFogColor?: string;
+  /**
    * Let rain, snow and leaves fall past the bottom edge of the widget.
    *
    * A NEW widget is created with this on (ANIMATED_WEATHER_NEW_WIDGET) — Bill

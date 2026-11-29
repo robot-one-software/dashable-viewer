@@ -12,13 +12,16 @@ import { useEntityStore } from '@/stores/entityStore';
 import { useHomeAssistant } from '@/hooks/useHomeAssistant';
 import { useHaForecast } from '@/stores/haForecastStore';
 import {
+  SKY_DISSOLVE_EASE,
+  SKY_DISSOLVE_SEC,
+  SKY_GLOWS,
   SKY_TEXT_SECONDARY_ALPHA,
   skyPhaseFromSun,
-  skyTextHex,
+  withScrim,
   type SkyCondition,
-  type SkyPaletteId,
   type SkyPhase,
 } from '@/lib/animatedWeather/sky';
+import { skyReadability } from '@/lib/animatedWeather/readability';
 import { haConditionName, motionPlan, skyConditionFromHa, windToKmh } from '@/lib/animatedWeather/motion';
 import { chipSlots, computeLayout, temperatureTypeset, type LayoutElement } from '@/lib/animatedWeather/layout';
 import {
@@ -47,6 +50,8 @@ import { NOTE_REASON_COPY, useWeatherNote } from './animated-weather/useWeatherN
 import {
   ANIMATED_WEATHER_DEFAULTS,
   CHIP_METRICS,
+  animatedWeatherAppearance,
+  animatedWeatherParticleColors,
   animatedWeatherSpill,
   animatedWeatherSunEntityId,
   metricOverrideOf,
@@ -411,11 +416,61 @@ export const AnimatedWeatherWidget: React.FC<AnimatedWeatherWidgetProps> = ({
 
   // ── Rendering ─────────────────────────────────────────────────────────────
 
-  // The readouts take the PALETTE's text colour, not a Dashable theme token —
-  // which is what keeps one contrast sweep per palette covering both themes.
-  const palette = (widget.aniWeatherPalette ?? undefined) as SkyPaletteId | undefined;
-  const SKY_TEXT_HEX = skyTextHex(palette);
-  const secondary = { color: SKY_TEXT_HEX, opacity: SKY_TEXT_SECONDARY_ALPHA };
+  // ── Colour ────────────────────────────────────────────────────────────────
+  //
+  // The readouts take a colour DERIVED FROM THE SKY, not a Dashable theme
+  // token — which is what keeps one contrast sweep covering both themes.
+  //
+  // Both memos are load-bearing rather than tidiness. `resolveAppearance`
+  // caches on the appearance object's identity and the phased-sky cache sits
+  // behind that, so a fresh object per render would make every sample a cache
+  // miss; and `skyReadability` measures a few hundred points, which is ~2 ms
+  // and must not run on renders where the sky has not changed.
+  // The narrow dependency lists are the point: `widget` changes on every
+  // dashboard edit and these objects' identities are what the sampling caches
+  // are keyed on, so depending on the whole widget would discard the caches
+  // several times a second while something unrelated was being dragged.
+  const appearance = useMemo(
+    () => animatedWeatherAppearance(widget),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      widget.aniWeatherPalette, widget.aniWeatherSkyColors, widget.aniWeatherSunColor,
+      // The fog is a sky layer and is measured with the rest of it (POT-3328),
+      // so its colour belongs to the appearance rather than to the particles.
+      widget.aniWeatherFogColor,
+    ],
+  );
+  const particleColors = useMemo(
+    () => animatedWeatherParticleColors(widget),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [widget.aniWeatherRainColor, widget.aniWeatherSnowColor],
+  );
+  const glowGeometry = SKY_GLOWS[layout.glow];
+  const readability = useMemo(
+    () => skyReadability(condition, phase, layout.mode, glowGeometry, appearance),
+    [condition, phase, layout.mode, glowGeometry, appearance],
+  );
+  const SKY_TEXT_HEX = readability.textHex;
+  /**
+   * THE SKY THAT IS DRAWN MUST BE THE SKY THAT WAS MEASURED.
+   *
+   * The scrim's direction travels with the text colour — its whole job is to
+   * push the lower sky away from the text — so a derivation that flipped the
+   * text to near-black while the renderer kept a darkening scrim would paint
+   * something no measurement had ever looked at, in the worst possible place:
+   * directly under the second tier of readouts. `withScrim` is memoised, so
+   * this is also the same object identity the sampling caches are keyed on.
+   */
+  const renderStyle = useMemo(
+    () => withScrim(appearance, readability.scrim),
+    [appearance, readability.scrim],
+  );
+  // The sky cross-fades when the condition or the time of day changes, and a
+  // derived text colour changes at exactly those moments — so it fades on the
+  // same curve rather than snapping half way through the dissolve.
+  const dissolveSec = widget.aniWeatherDissolveSec ?? SKY_DISSOLVE_SEC;
+  const textFade = `color ${dissolveSec}s cubic-bezier(${SKY_DISSOLVE_EASE.join(', ')})`;
+  const secondary = { color: SKY_TEXT_HEX, opacity: SKY_TEXT_SECONDARY_ALPHA, transition: textFade };
   const fontFamily = widget.aniWeatherFontFamily || undefined;
 
   const chipFor = useCallback((key: LayoutElement): { label: string; value: string } | null => {
@@ -472,7 +527,8 @@ export const AnimatedWeatherWidget: React.FC<AnimatedWeatherWidgetProps> = ({
         className="flex"
         style={{
           alignItems: 'baseline',
-          color: SKY_TEXT_HEX, fontSize: type.leadPx, fontFamily, lineHeight: 1, fontWeight: 300,
+          color: SKY_TEXT_HEX, transition: textFade,
+          fontSize: type.leadPx, fontFamily, lineHeight: 1, fontWeight: 300,
         }}
       >
         {/* An em dash, not a zero: a temperature we do not have must not read
@@ -553,7 +609,7 @@ export const AnimatedWeatherWidget: React.FC<AnimatedWeatherWidgetProps> = ({
             <span
               className="truncate uppercase"
               style={{
-                color: SKY_TEXT_HEX, opacity: 0.6, fontFamily, lineHeight: 1.4,
+                color: SKY_TEXT_HEX, transition: textFade, opacity: 0.6, fontFamily, lineHeight: 1.4,
                 // 0.65 of the value, not `chipPx - 3`: the labels are uppercase
                 // and the longest ("FEELS LIKE", "UV INDEX") has to fit a
                 // MIN_CHIP_W column at the LARGEST chip size, where a flat
@@ -568,7 +624,7 @@ export const AnimatedWeatherWidget: React.FC<AnimatedWeatherWidgetProps> = ({
           <span
             className="truncate tabular-nums"
             style={{
-              color: SKY_TEXT_HEX, fontFamily, lineHeight: 1.3,
+              color: SKY_TEXT_HEX, transition: textFade, fontFamily, lineHeight: 1.3,
               // The sun chip carries two times in two columns — a shade
               // smaller so "↑ 5:09 AM ↓ 3:09 PM" fits the span it was charged
               // for rather than relying on the truncation it would otherwise
@@ -603,7 +659,7 @@ export const AnimatedWeatherWidget: React.FC<AnimatedWeatherWidgetProps> = ({
     && note.reason !== 'ok' && note.reason !== 'loading' && (
     <div
       className="truncate"
-      style={{ color: SKY_TEXT_HEX, opacity: 0.55, fontSize: Math.max(9, layout.notePx - 2), fontFamily }}
+      style={{ color: SKY_TEXT_HEX, transition: textFade, opacity: 0.55, fontSize: Math.max(9, layout.notePx - 2), fontFamily }}
       title={NOTE_REASON_COPY[String(note.reason)] || String(note.reason)}
     >
       {NOTE_REASON_COPY[String(note.reason)] || `The note service said: ${note.reason}`}
@@ -699,7 +755,8 @@ export const AnimatedWeatherWidget: React.FC<AnimatedWeatherWidgetProps> = ({
           body={celestial}
           motionAlways={widget.aniWeatherMotion === 'always'}
           dissolveSec={widget.aniWeatherDissolveSec}
-          palette={palette}
+          palette={renderStyle}
+          particleColors={particleColors}
         />
         <div className="relative h-full w-full">
           {needsEntity && isEditing && !isDimmed ? (

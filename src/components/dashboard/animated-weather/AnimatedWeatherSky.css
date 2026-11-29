@@ -199,12 +199,23 @@
   position: absolute;
   left: -50%;
   width: 200%;
+  /* The tint travels as three channels so `rgba()` can take it as one
+     argument: custom-property substitution happens before the value is
+     parsed, so this is valid on the old WebViews rather than needing the
+     modern `rgb(r g b / a)` space-slash form. The fallback is SKY_FOG_COLOR
+     in sky.ts — keep the two in step.
+
+     THE CORE'S FALLBACK IS THE DAYTIME CEILING (SKY_FOG_ALPHA.day), not the
+     0.3 that used to be here. These bands are drawn over the readouts, so an
+     unset custom property must fail to the alpha the contrast sweep measured
+     rather than to one nothing has ever measured — see the fog header in
+     sky.ts for what that cost (POT-3328). */
   background: linear-gradient(
     to right,
-    rgba(226, 232, 240, 0) 0%,
-    rgba(226, 232, 240, var(--awx-fog-core, 0.3)) 30%,
-    rgba(226, 232, 240, var(--awx-fog-core, 0.3)) 70%,
-    rgba(226, 232, 240, 0) 100%
+    rgba(var(--awx-fog-tint, 226, 232, 240), 0) 0%,
+    rgba(var(--awx-fog-tint, 226, 232, 240), var(--awx-fog-core, 0.027)) 30%,
+    rgba(var(--awx-fog-tint, 226, 232, 240), var(--awx-fog-core, 0.027)) 70%,
+    rgba(var(--awx-fog-tint, 226, 232, 240), 0) 100%
   );
   filter: blur(18px);
   will-change: transform;

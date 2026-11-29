@@ -55,7 +55,7 @@
 // Plain TypeScript: no React, no `@/` alias, so `npm run test:unit` loads it.
 
 import type { LayoutMode } from './layout.ts';
-import type { SkyCondition, SkyPhase } from './sky.ts';
+import { skyFogBands, type SkyCondition, type SkyPhase } from './sky.ts';
 
 /**
  * The slowest a cloud may cross the box.
@@ -552,28 +552,27 @@ interface Recipe {
   /** Leaves alive at once, before the area scale. Capped at MAX_LEAVES. */
   leaf?: number;
   clouds: number;      // bands at full size
-  fog: number;
   lightning: boolean;
   /** 0 = still air look, 1 = whipped along. Multiplies the live-wind drift. */
   turbulence: number;
 }
 
 const RECIPES: Record<SkyCondition, Recipe> = {
-  'sunny':         { clouds: 0, fog: 0, lightning: false, turbulence: 0.3 },
-  'partly-cloudy': { clouds: 3, fog: 0, lightning: false, turbulence: 0.4 },
-  'windy':         { windStreak: 14, leaf: 3, clouds: 4, fog: 0, lightning: false, turbulence: 1 },
-  'cloudy':        { clouds: 4, fog: 0, lightning: false, turbulence: 0.5 },
-  'foggy':         { clouds: 1, fog: 2, lightning: false, turbulence: 0.2 },
-  'light-rain':    { rain: 34, clouds: 3, fog: 0, lightning: false, turbulence: 0.5 },
-  'rainy':         { rain: 78, clouds: 4, fog: 0, lightning: false, turbulence: 0.6 },
-  'pouring':       { rain: 130, clouds: 4, fog: 0, lightning: false, turbulence: 0.8 },
-  'stormy':        { rain: 110, clouds: 4, fog: 0, lightning: true, turbulence: 0.9 },
-  'snowy':         { snow: 70, clouds: 3, fog: 0, lightning: false, turbulence: 0.5 },
-  'snowy-rainy':   { rain: 40, snow: 40, clouds: 4, fog: 0, lightning: false, turbulence: 0.6 },
-  'sleety':        { sleet: 80, clouds: 4, fog: 0, lightning: false, turbulence: 0.7 },
-  'snowy-stormy':  { snow: 90, clouds: 4, fog: 0, lightning: true, turbulence: 0.9 },
-  'sleety-stormy': { sleet: 90, clouds: 4, fog: 0, lightning: true, turbulence: 1 },
-  'clear-night':   { clouds: 0, fog: 0, lightning: false, turbulence: 0.3 },
+  'sunny':         { clouds: 0, lightning: false, turbulence: 0.3 },
+  'partly-cloudy': { clouds: 3, lightning: false, turbulence: 0.4 },
+  'windy':         { windStreak: 14, leaf: 3, clouds: 4, lightning: false, turbulence: 1 },
+  'cloudy':        { clouds: 4, lightning: false, turbulence: 0.5 },
+  'foggy':         { clouds: 1, lightning: false, turbulence: 0.2 },
+  'light-rain':    { rain: 34, clouds: 3, lightning: false, turbulence: 0.5 },
+  'rainy':         { rain: 78, clouds: 4, lightning: false, turbulence: 0.6 },
+  'pouring':       { rain: 130, clouds: 4, lightning: false, turbulence: 0.8 },
+  'stormy':        { rain: 110, clouds: 4, lightning: true, turbulence: 0.9 },
+  'snowy':         { snow: 70, clouds: 3, lightning: false, turbulence: 0.5 },
+  'snowy-rainy':   { rain: 40, snow: 40, clouds: 4, lightning: false, turbulence: 0.6 },
+  'sleety':        { sleet: 80, clouds: 4, lightning: false, turbulence: 0.7 },
+  'snowy-stormy':  { snow: 90, clouds: 4, lightning: true, turbulence: 0.9 },
+  'sleety-stormy': { sleet: 90, clouds: 4, lightning: true, turbulence: 1 },
+  'clear-night':   { clouds: 0, lightning: false, turbulence: 0.3 },
 };
 
 /**
@@ -938,7 +937,11 @@ export function motionPlan(input: MotionInputs): MotionPlan {
   const clouds = (input.mode ?? 'stack') === 'strip'
     ? []
     : cloudPlan(recipe.clouds, width, height, areaScale, cloudPeriodSec);
-  const fogBands = Math.min(MAX_FOG_BANDS, recipe.fog);
+  // The fog's band count comes from sky.ts, not from a recipe entry here. It is
+  // a SKY layer now — `sampleSkyAt` composites it and the contrast sweep
+  // measures it (POT-3328) — so which skies have fog has to be one fact rather
+  // than a number in this table and a set over there that nothing compares.
+  const fogBands = Math.min(MAX_FOG_BANDS, skyFogBands(condition).length);
   const lightning = recipe.lightning;
 
   return {

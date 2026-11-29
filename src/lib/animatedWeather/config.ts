@@ -23,6 +23,7 @@
 
 import type { MetricKey } from './metrics.ts';
 import type { NoteVoice } from '../weatherNote.types.ts';
+import { SKY_FAMILIES, type SkyAppearance, type SkyFamily, type SkyPaletteId } from './sky.ts';
 
 /** A readout's source override: an entity, and optionally one of its attributes. */
 export interface MetricOverrideConfig {
@@ -147,11 +148,97 @@ export function animatedWeatherSpill(stored: boolean | undefined): boolean {
   return stored === true;
 }
 
+// ── Colours ─────────────────────────────────────────────────────────────────
+//
+// The reference card's `CustomColorConfig` is twelve fields. Nine of them are
+// here; the other three are deliberately absent, and which three is the design
+// rather than the leftovers.
+//
+//   KEPT, as the six sky backgrounds plus a seventh for our own clear night:
+//   `aniWeatherSkyColors`. See SKY_FAMILIES for why seven and not fifteen.
+//
+//   KEPT, as the things in the sky that are not sky: the sun, the rain, the
+//   snow and the fog.
+//
+//   DROPPED: `text_color` and `temperature_color`. Bill chose to have the text
+//   worked out from the sky instead — see readability.ts. Two independent
+//   colour choices multiply into an unreadable result, and the one thing this
+//   widget must not be is unreadable on a kitchen wall.
+//
+//   DROPPED: the reference's `cloud` colours have no field here either,
+//   because `cloudTints` DERIVES them from whatever sky is in play. A
+//   recoloured sky recolours its own clouds, which is the behaviour someone
+//   would have wanted a field for.
+
+/**
+ * What the canvas particles are drawn in with nothing configured.
+ *
+ * THE FOG IS NOT HERE. It used to be, and moving it is POT-3328: the fog is a
+ * wide low-alpha wash over the readouts rather than a speck, so it has to be in
+ * the contrast model, and anything in the contrast model belongs to the sky's
+ * appearance. Its default is `SKY_FOG_COLOR` in sky.ts, next to the alpha
+ * ceiling and the band geometry that are measured with it.
+ */
+export const PARTICLE_COLORS = {
+  /** Rain and sleet streaks. */
+  rain: '#eaf2ff',
+  /** Flakes and the drift they settle into. */
+  snow: '#f4f8ff',
+  /** Stars and wind streaks, which have no field of their own. */
+  spark: '#f4f8ff',
+} as const;
+
+export interface AnimatedWeatherColorFields {
+  aniWeatherPalette?: SkyPaletteId;
+  aniWeatherSkyColors?: Partial<Record<string, string | undefined>>;
+  aniWeatherSunColor?: string;
+  aniWeatherRainColor?: string;
+  aniWeatherSnowColor?: string;
+  aniWeatherFogColor?: string;
+}
+
 /** The subset of WidgetConfig this module reads. */
-export interface AnimatedWeatherConfigFields {
+export interface AnimatedWeatherConfigFields extends AnimatedWeatherColorFields {
   aniWeatherShow?: Partial<Record<string, boolean>>;
   aniWeatherOverrides?: Partial<Record<string, MetricOverrideConfig>>;
   aniWeatherSunEntityId?: string;
+}
+
+/**
+ * The widget's sky appearance: its palette and whatever colours it overrides.
+ *
+ * The returned object's IDENTITY is what `resolveAppearance` caches on, so call
+ * this once per render behind a `useMemo` rather than inline — a fresh object
+ * per sample would miss both the appearance cache and the phased-sky cache
+ * behind it. The readability sweep is about 20x slower without them.
+ */
+export function animatedWeatherAppearance(widget: AnimatedWeatherColorFields): SkyAppearance {
+  const colors: Partial<Record<SkyFamily, string>> = {};
+  for (const family of SKY_FAMILIES) {
+    const value = widget.aniWeatherSkyColors?.[family];
+    if (typeof value === 'string' && value.trim() !== '') colors[family] = value.trim();
+  }
+  return {
+    palette: widget.aniWeatherPalette,
+    colors,
+    sunColor: widget.aniWeatherSunColor?.trim() || undefined,
+    fogColor: widget.aniWeatherFogColor?.trim() || undefined,
+  };
+}
+
+/** What this widget draws its canvas particles in. */
+export function animatedWeatherParticleColors(widget: AnimatedWeatherColorFields): {
+  rain: string; snow: string; spark: string;
+} {
+  const pick = (value: string | undefined, fallback: string) => {
+    const v = value?.trim();
+    return v ? v : fallback;
+  };
+  return {
+    rain: pick(widget.aniWeatherRainColor, PARTICLE_COLORS.rain),
+    snow: pick(widget.aniWeatherSnowColor, PARTICLE_COLORS.snow),
+    spark: PARTICLE_COLORS.spark,
+  };
 }
 
 /** Is this readout switched on? Unset means the opinionated default. */

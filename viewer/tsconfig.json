@@ -14,6 +14,14 @@
     "noEmit": true,
     "esModuleInterop": true,
     "resolveJsonModule": true,
+    // The app's root tsconfig sets this too, and this file does not extend it.
+    // `src/lib/animatedWeather/*` imports its siblings as `./sky.ts` on purpose:
+    // those modules are run directly by `node --experimental-strip-types` in the
+    // unit tests, which does no extension resolution. Without this flag those
+    // imports are TS5097, and because the app's own `typecheck` script uses the
+    // ROOT config, the failure is invisible here and surfaces only in the public
+    // mirror's CI, which typechecks with THIS file (POT-3453).
+    "allowImportingTsExtensions": true,
     "paths": {
       "@/lib/firebase": [
         "./src/stubs/firebase.ts"
