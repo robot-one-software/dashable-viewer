@@ -1231,6 +1231,8 @@ export interface WidgetConfig {
   // Action properties - Multi action (Visual Box)
   visualBoxActions?: VisualBoxAction[];
   visualBoxShape?: 'rectangle' | 'hexagon' | 'octagon' | 'triangle' | 'circle' | 'star' | 'heart' | 'message' | 'cross';
+  /** Edge fade: the box dissolves into the canvas instead of ending at a hard edge (src/lib/edgeFade). */
+  edgeFade?: import('@/lib/edgeFade').EdgeFadeConfig | null;
 
   // Light Source widget — a glow drawn with gradients that can follow a light
   // entity and spill onto neighbouring widgets. Geometry in src/lib/lightSource.ts;

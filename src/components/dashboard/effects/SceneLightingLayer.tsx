@@ -36,7 +36,13 @@ const useMinuteTick = (active: boolean): Date => {
   return now;
 };
 
-export const SceneLightingLayer: React.FC<SceneLightingLayerProps> = ({ config, entities, isEditing = false, override, style }) => {
+/** The look a config resolves to right now, re-resolved on the minute while it depends on the clock. */
+export function useSceneLook(
+  config: SceneLightingConfig | null | undefined,
+  entities: Record<string, DisplayEntity>,
+  isEditing = false,
+  override?: SceneLightingOverride,
+): SceneLook | null {
   const source = config?.source ?? SCENE_LIGHTING_DEFAULTS.source;
   const enabled = !!config?.enabled && override?.mode !== 'off';
   // The sun source also uses the clock until sun.sun arrives.
@@ -57,7 +63,11 @@ export const SceneLightingLayer: React.FC<SceneLightingLayerProps> = ({ config, 
     // Only the entities this layer reads should re-resolve it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, config, source, sunEntity, boundEntity, now, isEditing, override]);
+  return look;
+}
 
+export const SceneLightingLayer: React.FC<SceneLightingLayerProps> = ({ config, entities, isEditing = false, override, style }) => {
+  const look = useSceneLook(config, entities, isEditing, override);
   if (!look) return null;
   const ms = Math.max(0, config?.transitionMs ?? SCENE_LIGHTING_DEFAULTS.transitionMs);
   const transition = `background-color ${ms}ms ease, opacity ${ms}ms ease`;

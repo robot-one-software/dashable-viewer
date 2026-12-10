@@ -28,6 +28,7 @@ interface VisualBoxWidgetPropertiesProps {
 import { VisualBoxItem, calculateDynamicShadow, getShapePathData, VisualBoxItemProps } from './shared/VisualBoxItem';
 import { BackgroundEffectLayer } from './effects/BackgroundEffectLayer';
 import { SceneLightingLayer } from './effects/SceneLightingLayer';
+import { edgeFadeStyle, edgeFadeSpill } from '@/lib/edgeFade';
 import type { SceneLightingOverride } from '@/lib/sceneLighting';
 
 
@@ -181,6 +182,18 @@ export const VisualBoxWidget: React.FC<VisualBoxWidgetPropertiesProps> = ({
     ? `${brTL}px ${brTR}px ${brBR}px ${brBL}px`
     : undefined;
 
+  // Edge fade: a mask over the box's visual content (background, effects,
+  // lighting) so it dissolves into the canvas. The glass blur lives on the
+  // outer element, so with glass on the mask goes there too, outline and all.
+  const fadeStyle = edgeFadeStyle(widget.edgeFade);
+  const fadeOnOuter = !!fadeStyle && needsBackdropFilter;
+  // Spill: paint the box larger than its bounds so the fade runs out past them
+  // and nothing square is left. The glass blur clips to the bounds, so no
+  // spill with glass. The spill area takes no pointer events: it looks empty.
+  const spill = fadeStyle && !fadeOnOuter ? edgeFadeSpill(widget.edgeFade) : 0;
+  const paintWidth = width + 2 * spill;
+  const paintHeight = height + 2 * spill;
+
   return (
     <div
       onMouseDown={isEditing ? onMouseDown : undefined}
@@ -211,8 +224,17 @@ export const VisualBoxWidget: React.FC<VisualBoxWidgetPropertiesProps> = ({
           borderRadius: borderRadiusStr,
           overflow: 'hidden' as const,
         } : {}),
+        ...(fadeOnOuter ? fadeStyle : {}),
       }}
     >
+      <div
+        className="absolute flex items-center justify-center"
+        style={{
+          top: -spill, left: -spill, width: paintWidth, height: paintHeight,
+          pointerEvents: spill > 0 ? 'none' : undefined,
+          ...(fadeStyle && !fadeOnOuter ? fadeStyle : {}),
+        }}
+      >
       {computedStyles.boxBackgroundEffect && computedStyles.boxBackgroundEffect.type !== 'none' && !computedStyles.disableSpecialEffects && (
         <div
           style={{
@@ -220,7 +242,7 @@ export const VisualBoxWidget: React.FC<VisualBoxWidgetPropertiesProps> = ({
             // Clip the effect to the box's SHAPE (heart/star/circle…); rectangles
             // keep the corner-radius clip.
             ...(widget.visualBoxShape && widget.visualBoxShape !== 'rectangle'
-              ? { clipPath: `path('${getShapePathData(widget.visualBoxShape, width, height)}')` }
+              ? { clipPath: `path('${getShapePathData(widget.visualBoxShape, paintWidth, paintHeight)}')` }
               : { borderRadius: borderRadiusStr }),
           }}
         >
@@ -228,8 +250,8 @@ export const VisualBoxWidget: React.FC<VisualBoxWidgetPropertiesProps> = ({
         </div>
       )}
       <VisualBoxItem
-        width={width}
-        height={height}
+        width={paintWidth}
+        height={paintHeight}
         shape={widget.visualBoxShape}
         backgroundColor={resolveDynamicColor(computedStyles.backgroundColor, bindingEntities)}
         borderColor={resolveDynamicColor(computedStyles.borderColor, bindingEntities)}
@@ -274,9 +296,14 @@ export const VisualBoxWidget: React.FC<VisualBoxWidgetPropertiesProps> = ({
           isEditing={isEditing}
           override={computedStyles.sceneLightingOverride}
           style={widget.visualBoxShape && widget.visualBoxShape !== 'rectangle'
-            ? { clipPath: `path('${getShapePathData(widget.visualBoxShape, width, height)}')` }
+            ? { clipPath: `path('${getShapePathData(widget.visualBoxShape, paintWidth, paintHeight)}')` }
             : { borderRadius: borderRadiusStr }}
         />
+      )}
+      </div>
+      {spill > 0 && !isEditing && widget.visualBoxActions && widget.visualBoxActions.length > 0 && (
+        // The painted box ignores pointers while spilling; the box's own bounds still take the tap.
+        <div className="absolute inset-0 cursor-pointer" onClick={handleClick} />
       )}
       {showDragHandle && (
         <div

@@ -17,6 +17,9 @@ import { useHomeAssistant } from '@/hooks/useHomeAssistant';
 import { getNestedValueFromPath, evaluateCondition, DEFAULT_IMAGE_OPACITY, DEFAULT_IMAGE_SCALE, DEFAULT_ANIMATION_TYPE, DEFAULT_ANIMATION_DURATION, DEFAULT_ROTATION_SPEED } from './widget-properties/properties-constants';
 import { useProcessedImage, type ImageProcessSettings } from '@/lib/chromaKey';
 import { getHttpBaseUrl, getImageUrlFromAttribute, isSameLivePicture, withLiveFrame } from '@/lib/haImageUrl';
+import { useSceneLook } from './effects/SceneLightingLayer';
+import { useTweenedLook, sceneFilterId, SceneLightingFilterDefs } from './effects/SceneLightingFilter';
+import { SCENE_LIGHTING_DEFAULTS, type SceneLightingOverride } from '@/lib/sceneLighting';
 
 
 interface ImageWidgetProps {
@@ -141,7 +144,7 @@ export const ImageWidget: React.FC<ImageWidgetProps> = ({
     let appliedTransitionType = 'fade';
     let appliedTransitionDuration = 500;
 
-    let computedResult = { ...defaults };
+    let computedResult = { ...defaults, sceneLightingOverride: undefined as SceneLightingOverride | undefined };
 
     if (widget.conditionalStylingEnabled && widget.conditionalStylingConfigs?.length) {
       // Apply EVERY matching condition (not just the first) so different
@@ -185,6 +188,7 @@ export const ImageWidget: React.FC<ImageWidgetProps> = ({
                 borderRadiusBottomLeft: condition.borderRadiusBottomLeft ?? computedResult.borderRadiusBottomLeft,
                 flipHorizontal: condition.flipHorizontal ?? computedResult.flipHorizontal,
                 flipVertical: condition.flipVertical ?? computedResult.flipVertical,
+                sceneLightingOverride: condition.overrideSceneLighting ?? computedResult.sceneLightingOverride,
               };
             }
           }
@@ -335,6 +339,14 @@ export const ImageWidget: React.FC<ImageWidgetProps> = ({
     }
   }, [isEditing, widget, callService, onInitiateNavigation, dashboardConfig, updateTargetWidget, toggledWidgetOriginalStates]);
 
+  // Scene lighting on the picture's own pixels, through an SVG filter (see
+  // SceneLightingFilter for why not a masked overlay).
+  const sceneLook = useTweenedLook(
+    useSceneLook(widget.sceneLighting, effectiveEntities, isEditing, computedStyles.sceneLightingOverride),
+    Math.max(0, widget.sceneLighting?.transitionMs ?? SCENE_LIGHTING_DEFAULTS.transitionMs),
+  );
+  const sceneFilter = sceneLook ? sceneFilterId(widget.id) : null;
+
   if (computedStyles.shouldHide && !isEditing) return null;
   if (!widget || typeof widget.id === 'undefined') return null;
 
@@ -355,6 +367,7 @@ export const ImageWidget: React.FC<ImageWidgetProps> = ({
       borderRadius: `${widget.imageBorderRadiusTopLeft ?? 0}px ${widget.imageBorderRadiusTopRight ?? 0}px ${widget.imageBorderRadiusBottomRight ?? 0}px ${widget.imageBorderRadiusBottomLeft ?? 0}px`,
       maskImage: imageGradientEnabled ? `linear-gradient(${imageGradientDirection}, black 50%, transparent 100%)` : 'none',
       WebkitMaskImage: imageGradientEnabled ? `linear-gradient(${imageGradientDirection}, black 50%, transparent 100%)` : 'none',
+      filter: sceneFilter ? `url(#${sceneFilter})` : undefined,
     };
 
     const imageStyle: React.CSSProperties = {
@@ -416,6 +429,7 @@ export const ImageWidget: React.FC<ImageWidgetProps> = ({
             </div>
           )}
         </div>
+        {sceneLook && sceneFilter && <SceneLightingFilterDefs id={sceneFilter} look={sceneLook} />}
       </div>
     );
   };
