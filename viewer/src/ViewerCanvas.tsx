@@ -16,6 +16,7 @@ import { ConditionalNavManager } from '@/components/dashboard/ConditionalNavMana
 import { useEntityStore } from '@/stores/entityStore';
 import { VIEWER_CONNECTION_ID } from './hassAdapter';
 import { BackgroundEffectLayer } from '@/components/dashboard/effects/BackgroundEffectLayer';
+import { DashboardSceneLighting } from '@/components/dashboard/effects/SceneLightingLayer';
 import { resolveBackgroundEffect } from '@/lib/resolveBackgroundEffect';
 
 const NOOP = () => {};
@@ -102,6 +103,7 @@ export const ViewerCanvas: React.FC<ViewerCanvasProps> = ({ dashboardConfig, cal
           background colour, behind every widget. */}
       <VirtualDeviceEntitySync />
       <BackgroundEffectLayer config={resolveBackgroundEffect(dashboardConfig, entities)} uid="dashbg" />
+      <DashboardSceneLighting config={dashboardConfig.sceneLighting} entities={entities} placement="behind" />
       {/* Headless: computes dashboard-level hide/transparency overrides into
           the store, which WidgetRenderer reads. Without it, only widget-level
           conditions work (not "hide everything except X"). */}
@@ -147,6 +149,7 @@ export const ViewerCanvas: React.FC<ViewerCanvasProps> = ({ dashboardConfig, cal
         }
         return widgetLayer;
       })()}
+      <DashboardSceneLighting config={dashboardConfig.sceneLighting} entities={entities} placement="over" />
       {widgets.length === 0 && (
         <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'hsl(var(--muted-foreground))' }}>
           This dashboard is empty.

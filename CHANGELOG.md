@@ -1,3 +1,31 @@
+# 0.13.0
+
+- **New: the Light Source widget.** A glow that follows a light entity: its
+  colour and brightness come from the light, it spills onto neighbouring
+  widgets, reflections land on the floor beneath it, and when the light turns
+  off it fades out in the last colour it showed rather than snapping to grey.
+  The apex can be cropped so a lamp sitting at the top of a tile does not glow
+  past it.
+- **New: Scene Lighting.** An ambient light for dashboard backgrounds and
+  Visual Boxes, so a whole dashboard, or one panel of it, takes a tint from
+  the scene.
+- **New: Text flow on Entity Value and Label.** Wrap (as before) or keep the
+  text on a single line, and choose what happens when it does not fit: clip,
+  ellipsis, bounce (slide to the far end, pause, slide back) or marquee (a
+  continuous loop with a gap). Single lines move sideways; wrapped text taller
+  than its box moves upwards. Speed and pause are adjustable, nothing moves
+  while the text fits, and `prefers-reduced-motion` falls back to clip.
+  Dashboards that set none of this render exactly as before.
+- **New: auto-hide on Groups.** A group can watch an entity, or one attribute
+  of it (a media player's title, say), appear whenever that changes and hide
+  itself again after a quiet period, with the same timeout and hide animations
+  the Entity Value already had. Both gain a trigger choice: any update, or a
+  state change only.
+
+- Built from app commit `c5055bad`. Every app commit since the `v0.12.1`
+  export (`4b8a7684`) is one of the features above or its follow-up fixes;
+  no unrelated change rode along.
+
 # 0.11.1
 
 - **Security: a web snippet can no longer run script in the page that hosts

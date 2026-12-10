@@ -17,6 +17,9 @@ import { useDashboardStore } from '@/stores/dashboardStore';
 import { useAudioScheduler } from '@/hooks/useAudioScheduler';
 import { useAppConfigStore } from '@/stores/appConfigStore';
 import { format } from 'date-fns';
+import { useAutoHide } from '@/hooks/useAutoHide';
+import { OverflowText } from './shared/OverflowText';
+import { textFlowNeedsMeasure } from '@/lib/textFlow';
 
 interface EntityValueWidgetProps {
   widget: WidgetConfig;
@@ -24,20 +27,6 @@ interface EntityValueWidgetProps {
   isDimmed?: boolean;
   onMouseDown: (event: React.MouseEvent<HTMLDivElement>) => void;
 }
-
-const getAnimationClass = (mode: 'in' | 'out', animationType?: string) => {
-  if (mode === 'out') {
-    switch (animationType) {
-      case 'slide-up': return 'animate-widget-slide-out-up';
-      case 'slide-down': return 'animate-widget-slide-out-down';
-      case 'slide-left': return 'animate-widget-slide-out-left';
-      case 'slide-right': return 'animate-widget-slide-out-right';
-      case 'fade':
-      default: return 'animate-widget-fade-out';
-    }
-  }
-  return 'animate-widget-fade-in';
-};
 
 const DEFAULT_FONT_SIZE_PX = 24;
 const DEFAULT_FONT_FAMILY = 'Inter';
@@ -58,9 +47,6 @@ export const EntityValueWidget: React.FC<EntityValueWidgetProps> = ({
   const { userLimits } = useAppConfigStore();
   const geminiTtsAllowed = !!userLimits?.geminiTtsEnabled;
 
-  const [isVisible, setIsVisible] = useState(true);
-  const [isRendered, setIsRendered] = useState(true);
-  const hideTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   const effectiveEntities = useMemo(() => {
     const connId = widget.haConnectionId || activeConnectionDetails?.id;
@@ -195,49 +181,15 @@ export const EntityValueWidget: React.FC<EntityValueWidgetProps> = ({
   useAudioScheduler(widget.audioConfig, String(finalDisplayValue), geminiTtsAllowed);
 
 
-  // Auto-hide logic
-  useEffect(() => {
-    const animationDuration = 300; // Corresponds to animation duration in CSS
-
-    // Always clear previous timers when the effect re-runs
-    if (hideTimerRef.current) {
-      clearTimeout(hideTimerRef.current);
-    }
-
-    if (isEditing || !widget.autoHideEnabled) {
-      // If in edit mode or auto-hide is disabled, ensure the widget is always visible and rendered.
-      setIsRendered(true);
-      setIsVisible(true);
-      return; // And do nothing else.
-    }
-
-    // Logic for live mode with auto-hide enabled:
-    // Make the widget visible and rendered immediately. This handles both initial load and subsequent updates.
-    setIsRendered(true);
-    setIsVisible(true);
-
-    const timeoutSeconds = widget.autoHideTimeoutSeconds;
-    if (typeof timeoutSeconds === 'number' && timeoutSeconds > 0) {
-      // Set a new timer to hide the widget.
-      hideTimerRef.current = setTimeout(() => {
-        setIsVisible(false); // Start the 'out' animation
-        // Set another timer to remove the widget from the DOM after the animation completes.
-        setTimeout(() => {
-          // Re-check `autoHideEnabled` in case it was disabled during the animation.
-          if (widget.autoHideEnabled) {
-            setIsRendered(false);
-          }
-        }, animationDuration);
-      }, timeoutSeconds * 1000);
-    }
-
-    // Cleanup function for when the component unmounts or dependencies change
-    return () => {
-      if (hideTimerRef.current) {
-        clearTimeout(hideTimerRef.current);
-      }
-    };
-  }, [entity?.last_updated, widget.autoHideEnabled, widget.autoHideTimeoutSeconds, widget.autoHideAnimation, isEditing]);
+  // Auto-hide: shared with the Group widget (src/hooks/useAutoHide).
+  const { isRendered, animationClass } = useAutoHide({
+    enabled: widget.autoHideEnabled,
+    timeoutSeconds: widget.autoHideTimeoutSeconds,
+    trigger: widget.autoHideTrigger,
+    animation: widget.autoHideAnimation,
+    entity,
+    isEditing,
+  });
 
 
   if (!widget || typeof widget.id === 'undefined') {
@@ -282,6 +234,9 @@ export const EntityValueWidget: React.FC<EntityValueWidgetProps> = ({
       verticalAlign = DEFAULT_VERTICAL_ALIGN,
     } = computedStyles;
 
+    // Bounce/marquee/wrapped ellipsis need a box that fills the widget to
+    // measure overflow; every other mode keeps the original flow.
+    const measuredText = textFlowNeedsMeasure(widget.textFlow, widget.textOverflowBehavior);
     const alignmentClasses = cn({
       'justify-start': verticalAlign === 'top',
       'justify-center': verticalAlign === 'middle',
@@ -293,8 +248,8 @@ export const EntityValueWidget: React.FC<EntityValueWidgetProps> = ({
 
     return (
       <div className={cn("h-full w-full flex flex-col", alignmentClasses, (isEditing && isDimmed) && "opacity-50")}>
-        <div className={cn("w-full flex-grow flex flex-col p-2", alignmentClasses)}>
-          <div className={cn(isEditing && "pointer-events-none", "w-full")}>
+        <div className={cn("w-full flex-grow flex flex-col p-2", measuredText && "min-h-0", alignmentClasses)}>
+          <div className={cn(isEditing && "pointer-events-none", "w-full", measuredText && "flex-1 min-h-0 flex flex-col")}>
             {isEditing && errorMsg && !isDimmed && (
               <div className={cn("flex flex-col items-center text-destructive w-full mb-1", alignmentClasses)}>
                 <AlertTriangle className="w-4 h-4 opacity-75" />
@@ -302,14 +257,24 @@ export const EntityValueWidget: React.FC<EntityValueWidgetProps> = ({
               </div>
             )}
             {(!errorMsg || (isEditing && isDimmed && !errorMsg) || (!isEditing)) && (
-              <p className={cn("break-words w-full")} style={{ fontSize: `${fontSize}px`, fontFamily: fontFamily, fontWeight: fontWeight, color: computedStyles.textColor }} title={String(stateToDisplay)}>
+              <OverflowText
+                flow={widget.textFlow}
+                behavior={widget.textOverflowBehavior}
+                speed={widget.textScrollSpeed}
+                pauseMs={widget.textScrollPauseMs}
+                align={textAlign}
+                verticalAlign={verticalAlign}
+                title={String(stateToDisplay)}
+                textClassName="break-words w-full"
+                textStyle={{ fontSize: `${fontSize}px`, fontFamily: fontFamily, fontWeight: fontWeight, color: computedStyles.textColor }}
+              >
                 {String(stateToDisplay)}
                 {unitOfMeasurement && (
                   <span className="font-normal text-muted-foreground ml-1" style={{ fontSize: `${(fontSize) * 0.75}px` }}>
                     {unitOfMeasurement}
                   </span>
                 )}
-              </p>
+              </OverflowText>
             )}
           </div>
         </div>
@@ -364,11 +329,6 @@ export const EntityValueWidget: React.FC<EntityValueWidgetProps> = ({
   } as React.CSSProperties & Record<string, string>;
 
   const showDragHandle = isEditing && !isDimmed && (!widget.groupId || !selectedWidgetIds.includes(widget.groupId));
-
-  let animationClass = '';
-  if (!isEditing && widget.autoHideEnabled) {
-    animationClass = isVisible ? getAnimationClass('in', widget.autoHideAnimation) : getAnimationClass('out', widget.autoHideAnimation);
-  }
 
   return (
     <div

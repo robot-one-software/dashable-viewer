@@ -7,8 +7,11 @@
 // backgroundColor: "entity:light.x" so an orb wears the light's real colour.
 // Non-light entities: rgb_color attribute if present, else the raw state when
 // it already looks like a CSS colour (e.g. an input_text holding "#ff8800").
+// Colour-temperature lights (color_temp_kelvin / color_temp in mireds) resolve
+// to the matching warm/cool white via src/lib/lightColor.ts.
 
 import type { DisplayEntity } from '@/types/home-assistant';
+import { kelvinToHex, miredsToKelvin } from './lightColor';
 
 const BINDING_RE = /^entity:([a-z_]+\.[a-z0-9_]+)(?:\|(.+))?$/i;
 
@@ -35,6 +38,10 @@ export const resolveDynamicColor = (
   const hs = attrs.hs_color;
   if (Array.isArray(hs) && hs.length >= 2 && entity.state !== 'off') {
     return `hsl(${hs[0]}, ${Math.round(hs[1])}%, 55%)`;
+  }
+  if (entity.state !== 'off') {
+    if (typeof attrs.color_temp_kelvin === 'number' && attrs.color_temp_kelvin > 0) return kelvinToHex(attrs.color_temp_kelvin);
+    if (typeof attrs.color_temp === 'number' && attrs.color_temp > 0) return kelvinToHex(miredsToKelvin(attrs.color_temp));
   }
   // A sensor/input whose state IS a colour string.
   if (typeof entity.state === 'string' && /^(#|rgb|hsl)/.test(entity.state)) return entity.state;

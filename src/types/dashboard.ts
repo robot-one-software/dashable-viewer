@@ -207,6 +207,9 @@ export interface ConditionConfig {
   /** Visual box: override the animated background effect when the condition is
    * met. `{type:'none'}` forces it OFF; undefined leaves the base effect. */
   overrideBoxBackgroundEffect?: import('@/lib/backgroundEffects').BackgroundEffectConfig;
+  /** Visual box: override the scene lighting while the condition is met
+   * (off, a different preset, or a fixed time of day). */
+  overrideSceneLighting?: import('@/lib/sceneLighting').SceneLightingOverride;
   overrideImageSourceType?: 'url' | 'entity';
   overrideImageUrlOrAttribute?: string;
   overrideImageTransitionType?: 'fade' | 'slide-left' | 'slide-right' | 'slide-up' | 'slide-down';
@@ -214,6 +217,13 @@ export interface ConditionConfig {
 
   // RingClockWidget specific overrides
   ringClockOnOffState?: 'on' | 'off';
+
+  // LightSourceWidget specific overrides
+  lightColor?: string;
+  /** 0–100 */
+  lightBrightness?: number;
+  /** Force the light on or off while the condition holds, whatever the bound entity says. */
+  lightOn?: 'on' | 'off';
 }
 
 export interface ConditionalNavigationRule {
@@ -515,6 +525,9 @@ export interface WidgetConfig {
   // Animated background effect inside a visual box (same system as the
   // dashboard-level backgroundEffect; rendered behind the box's content).
   boxBackgroundEffect?: import('@/lib/backgroundEffects').BackgroundEffectConfig | null;
+  /** Scene lighting over the box's background: an ambient tint and key light
+   * that follow the time of day, the sun or an entity (src/lib/sceneLighting). */
+  sceneLighting?: import('@/lib/sceneLighting').SceneLightingConfig | null;
   labelText?: string;
   fontSize?: number;
   fontFamily?: string;
@@ -550,10 +563,24 @@ export interface WidgetConfig {
   animationDuration?: number; // for fade, shimmer, glitch
   animationRotationSpeed?: number; // for rotate
 
-  // Auto-hide properties
+  // Auto-hide properties (Entity Value, Group — see src/hooks/useAutoHide)
   autoHideEnabled?: boolean;
   autoHideTimeoutSeconds?: number;
   autoHideAnimation?: 'fade' | 'slide-up' | 'slide-down' | 'slide-left' | 'slide-right';
+  /** Which entity timestamp restarts the timer: any update (default) or a state change only. */
+  autoHideTrigger?: import('@/lib/autoHide').AutoHideTrigger;
+  /** Group: 'state' (default) or 'attributes.<name>' — watch that attribute of the watched entity instead. */
+  autoHideValuePath?: string;
+
+  // Text flow (Entity Value, Label — see src/lib/textFlow)
+  /** Wrap (default) or keep the text on one line. */
+  textFlow?: import('@/lib/textFlow').TextFlow;
+  /** What happens to text that does not fit the box: clip (default), ellipsis, bounce, marquee. */
+  textOverflowBehavior?: import('@/lib/textFlow').TextOverflowBehavior;
+  /** Bounce/marquee speed in px per second (default 40). */
+  textScrollSpeed?: number;
+  /** Pause at each end of a bounce / before each marquee loop, ms (default 1500). */
+  textScrollPauseMs?: number;
 
 
   // Background effect properties
@@ -1182,6 +1209,48 @@ export interface WidgetConfig {
   visualBoxActions?: VisualBoxAction[];
   visualBoxShape?: 'rectangle' | 'hexagon' | 'octagon' | 'triangle' | 'circle' | 'star' | 'heart' | 'message' | 'cross';
 
+  // Light Source widget — a glow drawn with gradients that can follow a light
+  // entity and spill onto neighbouring widgets. Geometry in src/lib/lightSource.ts;
+  // every field is optional and falls back to LIGHT_SOURCE_DEFAULTS.
+  lightType?: import('@/lib/lightSource').LightSourceType;
+  lightColor?: string;
+  /** Wear the bound entity's live colour (rgb/hs/colour temperature) when on. */
+  lightFollowEntityColor?: boolean;
+  /** 0–100 */
+  lightBrightness?: number;
+  /** Scale brightness by the bound entity's `brightness` attribute. */
+  lightFollowEntityBrightness?: boolean;
+  /** Spot only: cone width in degrees, 5–360. */
+  lightBeamAngle?: number;
+  /** 0 = hard-edged, 100 = very soft. */
+  lightFocus?: number;
+  /** 0–100 → reach of 0.5× to 3× the box's larger side. */
+  lightThrow?: number;
+  lightOrigin?: import('@/lib/lightSource').LightOrigin;
+  /** Let the glow extend past the widget box. */
+  lightSpill?: boolean;
+  /** Render nothing behind the edge the origin sits on. Defaults on for spot and bar, off for point. */
+  lightClipBehind?: boolean;
+  /** Hide the top of the light, as percent of the box height (0–90). */
+  lightCropTop?: number;
+  lightBlend?: import('@/lib/lightSource').LightBlendMode;
+  lightReflection?: boolean;
+  /** Floor line as percent of the box height: 100 = bottom edge, up to 300 = two box-heights below. */
+  lightReflectionFloor?: number;
+  /** 0–100 */
+  lightReflectionStrength?: number;
+  /** How far below the floor the reflection fades out, as percent of the reach. */
+  lightReflectionLength?: number;
+  lightFlicker?: import('@/lib/lightSource').LightFlicker;
+  /** 0–100 */
+  lightFlickerSpeed?: number;
+  /** What shows when the bound entity is off. */
+  lightOffMode?: import('@/lib/lightSource').LightOffMode;
+  /** `dim` mode: brightness while off, as percent of the on brightness. */
+  lightOffDim?: number;
+  /** Fade on on/off and brightness changes, in ms. */
+  lightFadeMs?: number;
+
   // Multi-View Config
   views?: WidgetView[];
   currentViewIndex?: number; // Persisted state of which view is active
@@ -1759,6 +1828,10 @@ export interface DashboardConfig {
     value?: string;
     effect: import('@/lib/backgroundEffects').BackgroundEffectConfig;
   }>;
+  /** Scene lighting over the dashboard background (or over everything):
+   * an ambient tint and key light that follow the time of day, the sun or an
+   * entity. See src/lib/sceneLighting. */
+  sceneLighting?: import('@/lib/sceneLighting').SceneLightingConfig | null;
   refreshConfig?: RefreshConfig;
 
   floatingDotsAnimationSpeed1?: number;

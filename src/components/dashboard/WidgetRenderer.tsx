@@ -22,6 +22,7 @@ import { PowerButtonWidget } from './PowerButtonWidget';
 import { ImageWidget } from './ImageWidget';
 import { IconWidget } from './IconWidget';
 import { VisualBoxWidget } from './VisualBoxWidget';
+import { LightSourceWidget } from './LightSourceWidget';
 import { VectorDrawingWidget } from './VectorDrawingWidget';
 import { SliderWidget } from './SliderWidget';
 import { MediaPlayerWidget } from './MediaPlayerWidget';
@@ -229,6 +230,7 @@ export function WidgetRenderer({
             case 'image-widget': return <ImageWidget key={key} {...haInteractiveProps} entities={entities} haBaseUrlProp={haBaseUrlProp} onInitiateNavigation={onInitiateNavigation} />;
             case 'icon-widget': return <IconWidget key={key} {...haInteractiveProps} onInitiateNavigation={onInitiateNavigation} />;
             case 'visual-box': return <VisualBoxWidget key={key} {...haInteractiveProps} onInitiateNavigation={onInitiateNavigation} />;
+            case 'light-source': return <LightSourceWidget key={key} {...haInteractiveProps} onInitiateNavigation={onInitiateNavigation} />;
             case 'vector-drawing-widget': return <VectorDrawingWidget key={key} {...haInteractiveProps} onInitiateNavigation={onInitiateNavigation} />;
             case 'slider-widget': return <SliderWidget key={key} {...haInteractiveProps} entities={entities} />;
             case 'media-player-widget': return <MediaPlayerWidget key={key} {...haInteractiveProps} entities={entities} haBaseUrlProp={haBaseUrlProp} />;

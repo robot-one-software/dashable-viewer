@@ -1039,6 +1039,40 @@ body {
   will-change: transform;
 }
 
+/* Light Source widget flicker presets (src/lib/lightSource.ts). They animate a
+   WRAPPER's opacity so the glow's own opacity, which is the brightness, is
+   left alone and can still fade on entity changes. */
+@keyframes ls-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+
+@keyframes ls-candle {
+  0% { opacity: 1; }
+  13% { opacity: 0.86; }
+  27% { opacity: 0.97; }
+  41% { opacity: 0.78; }
+  55% { opacity: 0.95; }
+  69% { opacity: 0.84; }
+  83% { opacity: 1; }
+  100% { opacity: 0.9; }
+}
+
+@keyframes ls-flicker {
+  0%, 100% { opacity: 1; }
+  8% { opacity: 0.3; }
+  10% { opacity: 1; }
+  43% { opacity: 1; }
+  45% { opacity: 0.5; }
+  47% { opacity: 1; }
+  71% { opacity: 0.85; }
+  73% { opacity: 1; }
+}
+
+.ls-flicker-pulse { animation: ls-pulse var(--ls-flicker-duration, 3s) ease-in-out infinite; will-change: opacity; }
+.ls-flicker-candle { animation: ls-candle var(--ls-flicker-duration, 3s) ease-in-out infinite; will-change: opacity; }
+.ls-flicker-flicker { animation: ls-flicker var(--ls-flicker-duration, 3s) linear infinite; will-change: opacity; }
+
 /* 3D Card Flip Utilities */
 .perspective-1000 {
   perspective: 1000px;

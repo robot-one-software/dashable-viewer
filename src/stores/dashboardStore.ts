@@ -148,6 +148,7 @@ interface DashboardState {
   updateEnableFloatingDotsEffect: (enabled: boolean) => void;
   updateBackgroundEffect: (effect: import('@/lib/backgroundEffects').BackgroundEffectConfig | null) => void;
   updateBackgroundEffectConditions: (rules: NonNullable<import('@/types/dashboard').DashboardConfig['backgroundEffectConditions']>) => void;
+  updateSceneLighting: (config: import('@/lib/sceneLighting').SceneLightingConfig | null) => void;
   updateEnableModernGradientEffect: (enabled: boolean) => void;
   updateEnableAnimatedGradientEffect: (enabled: boolean) => void;
   updateTransitionDurationMs: (duration: number) => void;
@@ -1287,6 +1288,10 @@ export const useDashboardStore = create<DashboardState>()(
       },
       updateBackgroundEffectConditions: (rules) => {
         set((state) => ({ dashboardConfig: state.dashboardConfig ? { ...state.dashboardConfig, backgroundEffectConditions: rules } : null }));
+        get()._triggerSave();
+      },
+      updateSceneLighting: (config) => {
+        set((state) => ({ dashboardConfig: state.dashboardConfig ? { ...state.dashboardConfig, sceneLighting: config } : null }));
         get()._triggerSave();
       },
       updateEnableModernGradientEffect: (enabled) => {

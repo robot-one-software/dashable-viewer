@@ -286,6 +286,7 @@ export const HA_WIDGET_TYPES = [
   'icon-widget', 'label-widget', 'label-visual-box-widget', 'visual-box', 'entity-value', 'round-thermostat', 'power-button', 'toggle-slider',
   'countdown-widget', 'agenda-widget', 'calendar-widget', 'connection-monitor', 'color-light-widget', 'color-picker-widget', 'insight-graph-widget', 'flip-widget', 'smart-group-widget',
   'select-widget', 'entity-table-widget', 'todo-list-widget', 'keypad-widget', 'energy-flow-widget',
+  'light-source',
 ];
 
 // Ring Clock Widget Defaults
@@ -397,6 +398,12 @@ const DEFAULT_IMAGE_WIDGET_CONFIG: Omit<WidgetConfig, 'id'> = {
 };
 const DEFAULT_ICON_WIDGET_CONFIG: Omit<WidgetConfig, 'id'> = { type: 'icon-widget', x: 10, y: 10, width: 80, height: 80, transparentBackground: true, noBorder: true, };
 const DEFAULT_VISUAL_BOX_CONFIG: Omit<WidgetConfig, 'id'> = { type: 'visual-box', x: 10, y: 10, width: 200, height: 200 };
+// Light Source: a transparent box whose glow spills past it (src/lib/lightSource.ts).
+const DEFAULT_LIGHT_SOURCE_CONFIG: Omit<WidgetConfig, 'id'> = {
+  type: 'light-source', x: 10, y: 10, width: 160, height: 160, transparentBackground: true, noBorder: true,
+  lightType: 'point', lightColor: '#ffd27a', lightBrightness: 80, lightBeamAngle: 70, lightFocus: 60, lightThrow: 50,
+  lightOrigin: 'center', lightSpill: true, lightBlend: 'screen',
+};
 const DEFAULT_LABEL_VISUAL_BOX_CONFIG: Omit<WidgetConfig, 'id'> = {
   type: 'label-visual-box-widget', x: 10, y: 10, width: 400, height: 300,
   labelVisualBoxSelectedLabels: [],
@@ -682,6 +689,7 @@ export const WIDGET_TEMPLATES: Record<string, Omit<WidgetConfig, 'id'>> = {
   'image-widget': DEFAULT_IMAGE_WIDGET_CONFIG,
   'icon-widget': DEFAULT_ICON_WIDGET_CONFIG,
   'visual-box': DEFAULT_VISUAL_BOX_CONFIG,
+  'light-source': DEFAULT_LIGHT_SOURCE_CONFIG,
   'vector-drawing-widget': DEFAULT_VECTOR_DRAWING_CONFIG,
   'slider-widget': DEFAULT_SLIDER_WIDGET_CONFIG,
   'media-player-widget': DEFAULT_MEDIA_PLAYER_CONFIG,

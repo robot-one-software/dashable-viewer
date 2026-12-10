@@ -27,6 +27,8 @@ interface VisualBoxWidgetPropertiesProps {
 
 import { VisualBoxItem, calculateDynamicShadow, getShapePathData, VisualBoxItemProps } from './shared/VisualBoxItem';
 import { BackgroundEffectLayer } from './effects/BackgroundEffectLayer';
+import { SceneLightingLayer } from './effects/SceneLightingLayer';
+import type { SceneLightingOverride } from '@/lib/sceneLighting';
 
 
 export const VisualBoxWidget: React.FC<VisualBoxWidgetPropertiesProps> = ({
@@ -73,6 +75,7 @@ export const VisualBoxWidget: React.FC<VisualBoxWidgetPropertiesProps> = ({
       borderRadiusBottomLeft: widget.borderRadiusBottomLeft ?? 0,
       disableSpecialEffects: false, // Default to not disabling
       boxBackgroundEffect: widget.boxBackgroundEffect,
+      sceneLightingOverride: undefined as SceneLightingOverride | undefined,
       animationType: widget.animationType ?? 'none',
       animationDuration: widget.animationDuration ?? 4,
       animationRotationSpeed: widget.animationRotationSpeed ?? 10,
@@ -118,6 +121,7 @@ export const VisualBoxWidget: React.FC<VisualBoxWidgetPropertiesProps> = ({
                 disableSpecialEffects: computedResult.disableSpecialEffects || !!condition.disableSpecialEffects,
                 // Condition can set an effect, or force it off ({type:'none'}).
                 boxBackgroundEffect: condition.overrideBoxBackgroundEffect ?? computedResult.boxBackgroundEffect,
+                sceneLightingOverride: condition.overrideSceneLighting ?? computedResult.sceneLightingOverride,
                 animationType: condition.animationType ?? computedResult.animationType,
                 animationDuration: condition.animationDuration ?? computedResult.animationDuration,
                 animationRotationSpeed: condition.animationRotationSpeed ?? computedResult.animationRotationSpeed,
@@ -196,6 +200,9 @@ export const VisualBoxWidget: React.FC<VisualBoxWidgetPropertiesProps> = ({
         // but preserve-3d breaks hit-testing on tilted regions behind z=0.
         transformStyle: transform ? 'flat' as const : undefined,
         opacity: opacity ?? 1,
+        // Scene lighting blends with multiply/screen: isolate so the tint
+        // affects only this box, not whatever lies beneath it on the canvas.
+        isolation: widget.sceneLighting?.enabled ? 'isolate' as const : undefined,
         // Glass effect: apply backdrop-filter at this level so it can see
         // through to sibling widgets on the canvas
         ...(needsBackdropFilter ? {
@@ -260,6 +267,17 @@ export const VisualBoxWidget: React.FC<VisualBoxWidgetPropertiesProps> = ({
         className={(!isEditing && widget.visualBoxActions && widget.visualBoxActions.length > 0) ? "cursor-pointer" : ""}
       />
 
+      {widget.sceneLighting?.enabled && !computedStyles.disableSpecialEffects && (
+        <SceneLightingLayer
+          config={widget.sceneLighting}
+          entities={bindingEntities}
+          isEditing={isEditing}
+          override={computedStyles.sceneLightingOverride}
+          style={widget.visualBoxShape && widget.visualBoxShape !== 'rectangle'
+            ? { clipPath: `path('${getShapePathData(widget.visualBoxShape, width, height)}')` }
+            : { borderRadius: borderRadiusStr }}
+        />
+      )}
       {showDragHandle && (
         <div
           className="absolute top-1 right-1 p-0.5 text-primary opacity-0 group-hover/widget:opacity-100 z-30 cursor-grab transition-opacity duration-150"

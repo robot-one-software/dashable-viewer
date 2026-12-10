@@ -15,6 +15,7 @@ import { PowerButtonWidget } from './PowerButtonWidget';
 import { ImageWidget } from './ImageWidget';
 import { IconWidget } from './IconWidget';
 import { VisualBoxWidget } from './VisualBoxWidget';
+import { LightSourceWidget } from './LightSourceWidget';
 import { VectorDrawingWidget } from './VectorDrawingWidget';
 import { SliderWidget } from './SliderWidget';
 import { MediaPlayerWidget } from './MediaPlayerWidget';
@@ -64,6 +65,7 @@ import { PlaceholderWidget } from './PlaceholderWidget';
 import { SmartGroupWidget } from './SmartGroupWidget';
 import { useEntityStore } from '@/stores/entityStore';
 import { useHomeAssistant } from '@/hooks/useHomeAssistant';
+import { useAutoHide } from '@/hooks/useAutoHide';
 import { evaluateCondition, getNestedValueFromPath, DEFAULT_PANEL_PADDING, DEFAULT_ANIMATION_TYPE, DEFAULT_ANIMATION_DURATION, DEFAULT_ROTATION_SPEED } from './widget-properties/properties-constants';
 import { useDashboardStore } from '@/stores/dashboardStore';
 
@@ -268,7 +270,23 @@ const GroupWidgetContainerComponent: React.FC<GroupWidgetContainerProps> = ({
     ? targetChildIds.map(id => allWidgets.find(w => w.id === id)).filter((w): w is WidgetConfig => !!w)
     : [];
 
-  if (computedStyles.shouldHide && !isEditing) {
+  // Auto-hide: the group watches its own entityId and hides after a quiet
+  // period, like Entity Value (shared hook).
+  const watchConnId = widget.haConnectionId || activeConnectionDetails?.id;
+  const watchEntity = widget.autoHideEnabled && widget.entityId && watchConnId
+    ? entitiesByConnection.get(watchConnId)?.[widget.entityId] ?? null
+    : null;
+  const { isRendered: autoHideRendered, animationClass: autoHideClass } = useAutoHide({
+    enabled: widget.autoHideEnabled,
+    timeoutSeconds: widget.autoHideTimeoutSeconds,
+    trigger: widget.autoHideTrigger,
+    animation: widget.autoHideAnimation,
+    entity: watchEntity,
+    valuePath: widget.autoHideValuePath,
+    isEditing,
+  });
+
+  if ((computedStyles.shouldHide || !autoHideRendered) && !isEditing) {
     return null;
   }
 
@@ -350,6 +368,7 @@ const GroupWidgetContainerComponent: React.FC<GroupWidgetContainerProps> = ({
         "relative",
         isEditing && (isDimmed || computedStyles.shouldHide ? "border-dashed border-transparent" : "border-dashed border-accent"),
         (computedStyles.shouldHide && isEditing) && "border-destructive opacity-70",
+        autoHideClass,
       )}
       style={{ ...groupContainerStyles, overflow: 'visible' }}
       title={isEditing ? `Group: ${widget.labelText || widget.id}` : widget.labelText}
@@ -411,6 +430,7 @@ const GroupWidgetContainerComponent: React.FC<GroupWidgetContainerProps> = ({
               case 'image-widget': return <ImageWidget key={key} {...haInteractiveProps} entities={entities} haBaseUrlProp={haBaseUrlProp} onInitiateNavigation={onInitiateNavigation} />;
               case 'icon-widget': return <IconWidget key={key} {...commonProps} />;
               case 'visual-box': return <VisualBoxWidget key={key} {...haInteractiveProps} onInitiateNavigation={onInitiateNavigation} />;
+              case 'light-source': return <LightSourceWidget key={key} {...haInteractiveProps} onInitiateNavigation={onInitiateNavigation} />;
               case 'vector-drawing-widget': return <VectorDrawingWidget key={key} {...haInteractiveProps} onInitiateNavigation={onInitiateNavigation} />;
               case 'slider-widget': return <SliderWidget key={key} {...haInteractiveProps} entities={entities} />;
               case 'media-player-widget': return <MediaPlayerWidget key={key} {...haInteractiveProps} entities={entities} haBaseUrlProp={haBaseUrlProp} />;

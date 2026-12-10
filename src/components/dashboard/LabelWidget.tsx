@@ -18,6 +18,7 @@ import {
 import { useEntityStore } from '@/stores/entityStore';
 import { useHomeAssistant } from '@/hooks/useHomeAssistant';
 import { useDashboardStore } from '@/stores/dashboardStore';
+import { OverflowText } from './shared/OverflowText';
 
 interface LabelWidgetProps {
   widget: WidgetConfig;
@@ -131,6 +132,8 @@ export const LabelWidget: React.FC<LabelWidgetProps> = ({
     const containerClasses = cn(
       "h-full w-full flex p-1 overflow-hidden",
       {
+        // The placeholder keeps the flex alignment; the real text aligns
+        // itself inside OverflowText (which fills the box to measure overflow).
         'items-start': computedStylesAndText.verticalAlign === 'top',
         'items-center': computedStylesAndText.verticalAlign === 'middle',
         'items-end': computedStylesAndText.verticalAlign === 'bottom',
@@ -158,13 +161,20 @@ export const LabelWidget: React.FC<LabelWidgetProps> = ({
           </p>
         )}
         {(computedStylesAndText.labelText || (isEditing && isDimmed && computedStylesAndText.labelText) || !isEditing) && (
-          <p
-            style={{ ...fontStyles, color: computedStylesAndText.textColor }}
-            className={paragraphClasses}
+          <OverflowText
+            flow={widget.textFlow}
+            behavior={widget.textOverflowBehavior}
+            speed={widget.textScrollSpeed}
+            pauseMs={widget.textScrollPauseMs}
+            align={computedStylesAndText.textAlign as 'left' | 'center' | 'right' | undefined}
+            verticalAlign={computedStylesAndText.verticalAlign as 'top' | 'middle' | 'bottom' | undefined}
             title={computedStylesAndText.labelText}
+            wrapWhiteSpace="pre-wrap"
+            textClassName={paragraphClasses}
+            textStyle={{ ...fontStyles, color: computedStylesAndText.textColor }}
           >
             {computedStylesAndText.labelText || (isEditing && isDimmed && computedStylesAndText.labelText ? computedStylesAndText.labelText : '')}
-          </p>
+          </OverflowText>
         )}
       </div>
     );
