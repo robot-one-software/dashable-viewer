@@ -19,6 +19,7 @@ import { useAppConfigStore } from '@/stores/appConfigStore';
 import { format } from 'date-fns';
 import { useAutoHide } from '@/hooks/useAutoHide';
 import { OverflowText } from './shared/OverflowText';
+import { useNow } from '@/hooks/useNow';
 import { textFlowNeedsMeasure } from '@/lib/textFlow';
 
 interface EntityValueWidgetProps {
@@ -102,6 +103,9 @@ export const EntityValueWidget: React.FC<EntityValueWidgetProps> = ({
     return () => { alive = false; clearInterval(iv); };
   }, [sparkTargetId, sparkHours, widget.haConnectionId, activeConnectionDetails?.id]);
 
+  // A "time since/until" transform moves on its own; tick once a second only then.
+  const hasLiveTimeTransform = !!widget.transforms?.some(t => t.type === 'time' && t.mode !== 'duration');
+  const now = useNow(hasLiveTimeTransform ? 1000 : null);
   const { finalDisplayValue, finalUnit, computedStyles } = useMemo(() => {
     const defaults = {
       shouldHide: false,
@@ -158,7 +162,7 @@ export const EntityValueWidget: React.FC<EntityValueWidgetProps> = ({
     }
 
     const rawValue = getNestedValueFromPath(entity, widget.valueAttributePath || 'state');
-    const transformedResult = applyTransforms(rawValue, widget.transforms, effectiveEntities);
+    const transformedResult = applyTransforms(rawValue, widget.transforms, effectiveEntities, { unitOfMeasurement: entity?.attributes?.unit_of_measurement, nowMs: now });
 
     let displayValue: any;
     let unit: string | undefined;
@@ -175,7 +179,7 @@ export const EntityValueWidget: React.FC<EntityValueWidgetProps> = ({
       finalUnit: unit,
       computedStyles: computedResult
     };
-  }, [widget, entity, effectiveEntities]);
+  }, [widget, entity, effectiveEntities, now]);
 
   // Hook for audio scheduling and announcements
   useAudioScheduler(widget.audioConfig, String(finalDisplayValue), geminiTtsAllowed);

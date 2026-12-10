@@ -132,8 +132,23 @@ export interface PercentageTransform {
   showSymbol?: boolean;
 }
 
+export interface TimeTransform {
+  id: string;
+  /** Set when this transform was applied to several widgets at once. */
+  sharedGroupId?: string;
+  type: 'time';
+  /** duration: the value is a length of time; since/until: a moment measured from now (live). */
+  mode: 'duration' | 'since' | 'until';
+  /** A unit for a number, or 'auto-text' for "1h 20m". */
+  outputUnit: import('@/lib/timeValue').TimeUnit | 'auto-text';
+  /** How a bare number is read (default: the entity's unit, else seconds). */
+  sourceUnit?: import('@/lib/timeValue').TimeSourceUnit;
+  /** Decimal places for a numeric unit (default 1). */
+  decimals?: number;
+}
+
 // In the future, this can be a union of different transform types
-export type TransformConfig = DateFormatTransform | CaseTransform | RoundTransform | ScaleTransform | CelsiusToFahrenheitTransform | FahrenheitToCelsiusTransform | ReplaceTransform | ConcatenateTransform | OrdinalizeTransform | PercentageTransform;
+export type TransformConfig = DateFormatTransform | CaseTransform | RoundTransform | ScaleTransform | CelsiusToFahrenheitTransform | FahrenheitToCelsiusTransform | ReplaceTransform | ConcatenateTransform | OrdinalizeTransform | PercentageTransform | TimeTransform;
 
 
 export interface ConditionConfig {
@@ -571,6 +586,14 @@ export interface WidgetConfig {
   autoHideTrigger?: import('@/lib/autoHide').AutoHideTrigger;
   /** Group: 'state' (default) or 'attributes.<name>' — watch that attribute of the watched entity instead. */
   autoHideValuePath?: string;
+
+  // Time values (Gauge, Linear Gauge, Radial Progress — see src/lib/timeValue)
+  /** Read the value as a number (default), a duration, or a moment measured from now. */
+  valueTimeMode?: import('@/lib/timeValue').TimeValueMode;
+  /** The unit the gauge shows the time in (default minutes). */
+  valueTimeUnit?: import('@/lib/timeValue').TimeUnit;
+  /** How a bare number or two-part clock is read: the entity's unit ('auto'), a fixed unit, or 'hh:mm'. */
+  valueTimeSourceUnit?: import('@/lib/timeValue').TimeSourceUnit;
 
   // Text flow (Entity Value, Label — see src/lib/textFlow)
   /** Wrap (default) or keep the text on one line. */
@@ -1515,7 +1538,30 @@ export interface WidgetConfig {
     backgroundColor?: string;
   }>;
 
+  // Countdown (see src/lib/countdown). `countdownDataSourceType`/`countdownMode`
+  // are the pre-rewrite fields and are still read when the new ones are unset.
+  /** @deprecated read-time migrated into countdownSource */
   countdownDataSourceType?: 'manual' | 'entity' | 'triggered';
+  /** manual: a fixed moment; entity: a moment from the entity (+ offset); entity-duration: the value is already a remaining time; triggered: a Start a Countdown action. */
+  countdownSource?: 'manual' | 'entity' | 'entity-duration' | 'triggered';
+  /** down: remaining time to the moment; up: time elapsed since it. */
+  countdownDirection?: 'down' | 'up';
+  /** Added to the entity's moment: "turns off 5 minutes after it changed" = last_changed + 300. */
+  countdownOffsetSeconds?: number;
+  /** Entity sources: only run while the entity's state equals this (e.g. "on", "active"); idle otherwise. */
+  countdownActiveState?: string;
+  /** units: "1 days 02 hours …" built from countdownUnits; clock: 1:02:03; compact: "1d 2h". */
+  countdownDisplayStyle?: 'units' | 'clock' | 'compact';
+  /** clock: show an hours part even when zero (default true). */
+  countdownClockShowHours?: boolean;
+  /** compact: how many parts (default 2). */
+  countdownCompactMaxParts?: number;
+  /** entity-duration: count down locally between Home Assistant updates (default true). */
+  countdownTickBetweenUpdates?: boolean;
+  /** entity-duration: how a bare number or H:MM is read (default: entity unit, else seconds). */
+  countdownSourceUnit?: import('@/lib/timeValue').TimeSourceUnit;
+  /** Shown while idle in view mode (default: nothing). */
+  countdownIdleText?: string;
   /** Triggered countdowns: hide the widget again ~3s after reaching zero (default true). */
   countdownTriggeredAutoHide?: boolean;
   /** Show nothing at completion (no message). */
@@ -1524,8 +1570,9 @@ export interface WidgetConfig {
   countdownTargetWidgetId?: string;
   countdownDurationSeconds?: number;
   countdownTarget?: string; // ISO string for the target date/time
-  countdownMode?: 'countdown' | 'countup'; // Mode of operation
-  countdownUnits?: Array<'years' | 'months' | 'days' | 'hours' | 'minutes' | 'milliseconds'>; // Units to display
+  /** @deprecated read-time migrated into countdownDirection */
+  countdownMode?: 'countdown' | 'countup';
+  countdownUnits?: Array<'years' | 'months' | 'days' | 'hours' | 'minutes' | 'seconds' | 'milliseconds'>; // Units to display
   yearsSuffix?: string;
   yearsWidth?: number;
   monthsSuffix?: string;

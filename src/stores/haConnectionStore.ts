@@ -589,7 +589,7 @@ export const useHaConnectionStore = create<HAConnectionState>((set, get) => ({
           if (newEntityState) {
             const displayEntity: DisplayEntity = {
               id: newEntityState.entity_id, state: newEntityState.state, attributes: newEntityState.attributes,
-              last_updated: newEntityState.last_updated, domain: newEntityState.entity_id.split('.')[0],
+              last_updated: newEntityState.last_updated, last_changed: newEntityState.last_changed, domain: newEntityState.entity_id.split('.')[0],
             };
             useEntityStore.getState().updateEntity(configId, newEntityState.entity_id, displayEntity);
           } else {
@@ -626,7 +626,7 @@ export const useHaConnectionStore = create<HAConnectionState>((set, get) => ({
           initialStates.forEach(entityState => {
             newEntitiesForStore[entityState.entity_id] = {
               id: entityState.entity_id, state: entityState.state, attributes: entityState.attributes,
-              last_updated: entityState.last_updated, domain: entityState.entity_id.split('.')[0],
+              last_updated: entityState.last_updated, last_changed: entityState.last_changed, domain: entityState.entity_id.split('.')[0],
             };
           });
           useEntityStore.getState().setEntitiesForConnection(configId, newEntitiesForStore);

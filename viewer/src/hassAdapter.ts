@@ -175,11 +175,12 @@ const seedConnection = (hass: HassLike): void => {
   } as any);
 };
 
-const toDisplayEntity = (s: { entity_id: string; state: string; attributes: Record<string, any>; last_updated: string }): DisplayEntity => ({
+const toDisplayEntity = (s: { entity_id: string; state: string; attributes: Record<string, any>; last_updated: string; last_changed?: string }): DisplayEntity => ({
   id: s.entity_id,
   state: s.state,
   attributes: s.attributes || {},
   last_updated: s.last_updated,
+  last_changed: s.last_changed,
   domain: s.entity_id.split('.')[0] || 'unknown',
 });
 

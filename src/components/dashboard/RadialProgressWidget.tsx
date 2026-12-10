@@ -12,7 +12,10 @@ import { useEntityStore } from '@/stores/entityStore';
 import { useHomeAssistant } from '@/hooks/useHomeAssistant';
 import { useSpring } from 'framer-motion';
 import { colorAtValue } from '@/lib/gaugeColor';
+import { resolveWidgetNumber, timeValueTick, timeValueUnitLabel, isLiveTimeMode } from '@/lib/timeValue';
+import { useNow } from '@/hooks/useNow';
 import {
+  getNestedValueFromPath,
   DEFAULT_RADIAL_MIN_VALUE,
   DEFAULT_RADIAL_MAX_VALUE,
   DEFAULT_RADIAL_PROGRESS_COLOR,
@@ -43,19 +46,6 @@ interface RadialProgressWidgetProps {
   onMouseDown: (event: React.MouseEvent<HTMLDivElement>) => void;
 }
 
-const getNestedValueFromPath = (entity: DisplayEntity | null, path?: string): any => {
-  if (!entity || !path) return undefined;
-  if (path.toLowerCase() === "state") {
-    return entity.state;
-  }
-  if (path.toLowerCase().startsWith('attributes.')) {
-    const attributePath = path.substring('attributes.'.length);
-    if (!attributePath) return undefined;
-    return attributePath.split('.').reduce((acc: any, part: string) => acc && acc[part], entity.attributes);
-  }
-  return undefined;
-};
-
 export const RadialProgressWidget: React.FC<RadialProgressWidgetProps> = ({
   widget, isEditing, isDimmed, entities: primaryConnectionEntities, onMouseDown
 }) => {
@@ -70,6 +60,8 @@ export const RadialProgressWidget: React.FC<RadialProgressWidgetProps> = ({
     return primaryConnectionEntities || {};
   }, [widget.haConnectionId, activeConnectionDetails, entitiesByConnection, primaryConnectionEntities]);
 
+  const now = useNow(timeValueTick(widget, widget.radialDecimalPlaces ?? 0));
+  const liveTime = isLiveTimeMode(widget.valueTimeMode);
   const {
     entity, numericValue, minValue, maxValue,
     baseProgressColor, trackColor, segments,
@@ -81,7 +73,7 @@ export const RadialProgressWidget: React.FC<RadialProgressWidgetProps> = ({
     const currentEntity = widget.entityId ? effectiveEntities[widget.entityId] : null;
     const currentPath = widget.valueAttributePath || 'state';
     const rawValue = getNestedValueFromPath(currentEntity, currentPath);
-    const numVal = typeof rawValue === 'number' ? rawValue : parseFloat(String(rawValue));
+    const numVal = resolveWidgetNumber(widget, rawValue, currentEntity?.attributes?.unit_of_measurement, now) ?? NaN;
 
     return {
       entity: currentEntity, numericValue: numVal,
@@ -96,7 +88,7 @@ export const RadialProgressWidget: React.FC<RadialProgressWidgetProps> = ({
       centerTextFontWeight: widget.centerTextFontWeight || DEFAULT_RADIAL_CENTER_TEXT_FONT_WEIGHT,
       showUnit: widget.showUnit ?? DEFAULT_RADIAL_SHOW_UNIT,
       showValue: widget.showValue ?? true,
-      unitText: widget.unitText || (currentEntity?.attributes.unit_of_measurement) || DEFAULT_RADIAL_UNIT_TEXT,
+      unitText: widget.unitText || timeValueUnitLabel(widget) || (currentEntity?.attributes.unit_of_measurement) || DEFAULT_RADIAL_UNIT_TEXT,
       unitTextColor: widget.unitTextColor || DEFAULT_RADIAL_UNIT_TEXT_COLOR,
       unitTextFontSize: widget.unitTextFontSize || DEFAULT_RADIAL_UNIT_TEXT_FONT_SIZE_PX,
       unitTextFontFamily: widget.unitTextFontFamily || DEFAULT_RADIAL_UNIT_TEXT_FONT_FAMILY,
@@ -106,7 +98,7 @@ export const RadialProgressWidget: React.FC<RadialProgressWidgetProps> = ({
       labelOffsetPercentageX: widget.labelOffsetPercentageX ?? DEFAULT_RADIAL_LABEL_OFFSET_PERCENTAGE_X,
       radialDecimalPlaces: widget.radialDecimalPlaces ?? 0,
     };
-  }, [widget, effectiveEntities]);
+  }, [widget, effectiveEntities, now]);
 
   // Framer Motion Spring for Smooth Value Transition
   const springValue = useSpring(isNaN(numericValue) ? minValue : numericValue, {
@@ -120,9 +112,9 @@ export const RadialProgressWidget: React.FC<RadialProgressWidgetProps> = ({
   // Sync spring to numericValue updates
   useEffect(() => {
     if (!isNaN(numericValue)) {
-      springValue.set(numericValue);
+      if (liveTime) springValue.jump(numericValue); else springValue.set(numericValue);
     }
-  }, [numericValue, springValue]);
+  }, [numericValue, springValue, liveTime]);
 
   // Subscribe to spring changes to force re-render
   useEffect(() => {

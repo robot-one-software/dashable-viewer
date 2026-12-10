@@ -138,6 +138,8 @@ export interface DisplayEntity {
   state: string;
   attributes: Record<string, any>;
   last_updated: string;
+  /** When the state value itself last changed (attribute-only updates leave it alone). */
+  last_changed?: string;
   domain: string;
 }
 

@@ -10,6 +10,8 @@ import { useEntityStore } from '@/stores/entityStore';
 import { useHomeAssistant } from '@/hooks/useHomeAssistant';
 import { useSpring } from 'framer-motion';
 import { colorAtValue } from '@/lib/gaugeColor';
+import { resolveWidgetNumber, timeValueTick, timeValueUnitLabel, isLiveTimeMode } from '@/lib/timeValue';
+import { useNow } from '@/hooks/useNow';
 import {
   getNestedValueFromPath,
   evaluateCondition,
@@ -79,7 +81,9 @@ export const LinearGaugeWidget: React.FC<LinearGaugeWidgetProps> = ({
   // --- Config with defaults ---
   const entity = widget.entityId ? effectiveEntities[widget.entityId] : null;
   const rawValue = getNestedValueFromPath(entity, widget.valueAttributePath || 'state');
-  const numericValue = typeof rawValue === 'number' ? rawValue : parseFloat(String(rawValue));
+  const now = useNow(timeValueTick(widget, widget.linearGaugeDecimals ?? 0));
+  const liveTime = isLiveTimeMode(widget.valueTimeMode);
+  const numericValue = resolveWidgetNumber(widget, rawValue, entity?.attributes?.unit_of_measurement, now) ?? NaN;
   const minValue = widget.minValue ?? 0;
   const maxValue = widget.maxValue ?? 100;
   const segments = useMemo(() => widget.segments || [], [widget.segments]);
@@ -101,7 +105,7 @@ export const LinearGaugeWidget: React.FC<LinearGaugeWidgetProps> = ({
   const decimals = widget.linearGaugeDecimals ?? 0;
   const showValue = widget.showValue ?? true;
   const showUnit = widget.showUnit ?? true;
-  const unitText = widget.unitText || entity?.attributes?.unit_of_measurement || '';
+  const unitText = widget.unitText || timeValueUnitLabel(widget) || entity?.attributes?.unit_of_measurement || '';
   const isHorizontal = orientation === 'horizontal';
 
   // --- Spring-animated value: live changes morph instead of popping ---
@@ -110,8 +114,8 @@ export const LinearGaugeWidget: React.FC<LinearGaugeWidgetProps> = ({
   });
   const [displayValue, setDisplayValue] = useState(isNaN(numericValue) ? minValue : numericValue);
   useEffect(() => {
-    if (!isNaN(numericValue)) springValue.set(numericValue);
-  }, [numericValue, springValue]);
+    if (!isNaN(numericValue)) { if (liveTime) springValue.jump(numericValue); else springValue.set(numericValue); }
+  }, [numericValue, springValue, liveTime]);
   useEffect(() => springValue.on('change', latest => setDisplayValue(latest)), [springValue]);
 
   const range = maxValue - minValue;

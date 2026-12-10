@@ -11,6 +11,7 @@ import { resolveMediaRef } from '@/lib/mediaDevicePairs';
 import { useMediaPairsStore } from '@/stores/mediaPairsStore';
 import { AlignCenter, AlignLeft, AlignRight, AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd } from 'lucide-react';
 import { format } from 'date-fns';
+import { resolveTimeValue, sourceUnitHint, timeUnitAbbr, parseDuration, parseInstant, formatDurationCompact } from '@/lib/timeValue';
 
 export const FONT_OPTIONS = [
   { value: 'Inter', label: 'Inter (Sans-Serif)' },
@@ -859,6 +860,13 @@ export const getNestedValueFromPath = (entity: { state: any, attributes: any } |
   if (!path || path === MAIN_STATE_DISPLAY_VALUE || path === 'state') {
     return entity.state;
   }
+  // Pseudo-paths for the entity's own timestamps (offered by AttributeSelector
+  // with includeTimestamps). Checked before the bare-attribute fallback so an
+  // attribute that happens to be called last_changed cannot shadow them.
+  if (path === 'last_changed' || path === 'last_updated') {
+    const stamped = entity as { last_changed?: string; last_updated?: string };
+    return path === 'last_changed' ? (stamped.last_changed ?? stamped.last_updated) : stamped.last_updated;
+  }
   if (path.startsWith('attributes.')) {
     const attributePath = path.substring('attributes.'.length);
     if (!attributePath) return entity.attributes;
@@ -938,10 +946,17 @@ const getOrdinalSuffix = (n: number): string => {
   return s[(v - 20) % 10] || s[v] || s[0] || "th";
 };
 
+/** Extra inputs some transforms need: the entity's unit (Time: bare numbers) and a ticking now (Time: since/until). */
+export interface TransformContext {
+  unitOfMeasurement?: string | null;
+  nowMs?: number;
+}
+
 export const applyTransforms = (
   value: any,
   transforms: TransformConfig[] | undefined,
-  allEntities: any
+  allEntities: any,
+  context?: TransformContext,
 ): string | { value: any; unit?: string } => {
   let finalValue: any = value;
   let finalUnit: string | undefined = undefined;
@@ -950,7 +965,20 @@ export const applyTransforms = (
     transforms.forEach(transform => {
       if (finalValue === null || finalValue === undefined) return;
 
-      if (transform.type === 'celsiusToFahrenheit') {
+      if (transform.type === 'time') {
+        // "00:20:20" → 20.3 min, or "1h 20m"; since/until measure a moment from now.
+        const nowMs = context?.nowMs ?? Date.now();
+        const unitHint = sourceUnitHint(transform.sourceUnit, context?.unitOfMeasurement);
+        if (transform.outputUnit === 'auto-text') {
+          const ms = transform.mode === 'duration'
+            ? parseDuration(finalValue, unitHint)
+            : (() => { const at = parseInstant(finalValue); return at === null ? null : (transform.mode === 'since' ? nowMs - at : at - nowMs); })();
+          if (ms !== null) { finalValue = formatDurationCompact(ms); finalUnit = ''; }
+        } else {
+          const n = resolveTimeValue(transform.mode, finalValue, { unitHint, outputUnit: transform.outputUnit, nowMs });
+          if (n !== null) { finalValue = Number(n.toFixed(transform.decimals ?? 1)); finalUnit = timeUnitAbbr(transform.outputUnit); }
+        }
+      } else if (transform.type === 'celsiusToFahrenheit') {
         const numericValue = parseFloat(String(finalValue));
         if (!isNaN(numericValue)) {
           finalValue = (numericValue * 9 / 5) + 32;
@@ -1040,7 +1068,7 @@ export const applyTransforms = (
     });
   }
 
-  if (finalUnit) {
+  if (finalUnit !== undefined) {
     return { value: finalValue, unit: finalUnit };
   }
   return String(finalValue);

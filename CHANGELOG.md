@@ -1,3 +1,29 @@
+# 0.13.1
+
+- **New: time values on Gauge, Linear Gauge and Radial Progress.** Under
+  Data Source, "Interpret value as" reads the value as a length of time
+  (`00:20:20`, a timer's `0:20:20`, `1200` with unit `s`, `15 min`) shown in a
+  unit of your choice, or as the live time since or until a moment: a timer's
+  `finishes_at`, an `input_datetime`, or the entity's last change. Value
+  Source can now pick "Last changed" and "Last updated". Live modes tick on
+  one shared interval that pauses while the tab is hidden.
+- **New: a Time transform on Entity Value.** A duration, or the time since
+  or until a moment, as compact text (`1h 20m`) or as a number in one unit.
+- **Countdown rewritten.** Four sources: a fixed moment; a moment from an
+  entity plus an offset ("turns off 5 minutes after it last changed"); a
+  remaining time the entity already reports, counted down locally between
+  updates; and the existing triggered mode. Count up or down, run only while
+  the entity's state matches, and show units, a clock or compact text.
+  Completion runs once, on the moment it is observed; a countdown that was
+  already over when the page opened does not fire again. Existing countdowns
+  keep their appearance and settings.
+- **Fix: `last_changed` now reaches widgets.** The panel's entity adapter
+  dropped it, so the 0.13.0 "State change only" auto-hide trigger behaved as
+  "Any update". It now restarts only on a change of the state value.
+
+- Built from app commit `19552b1a`. Every app commit since the `v0.13.0`
+  export (`c5055bad`) is one of the changes above.
+
 # 0.13.0
 
 - **New: the Light Source widget.** A glow that follows a light entity: its

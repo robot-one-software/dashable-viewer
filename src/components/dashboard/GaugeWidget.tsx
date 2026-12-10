@@ -12,6 +12,8 @@ import { useEntityStore } from '@/stores/entityStore';
 import { useHomeAssistant } from '@/hooks/useHomeAssistant';
 import { useSpring } from 'framer-motion';
 import { colorAtValue, spectrumColors } from '@/lib/gaugeColor';
+import { resolveWidgetNumber, timeValueTick, timeValueUnitLabel, isLiveTimeMode, hasTimeMode } from '@/lib/timeValue';
+import { useNow } from '@/hooks/useNow';
 
 // --- Organized Constants ---
 const DEFAULTS = {
@@ -43,21 +45,7 @@ const RADIAN = Math.PI / 180;
 const GAUGE_START_ANGLE = 180;
 const GAUGE_END_ANGLE = 0;
 
-import { DEFAULT_ANIMATION_TYPE, DEFAULT_ANIMATION_DURATION, DEFAULT_ROTATION_SPEED } from './widget-properties/properties-constants';
-
-// --- Utility Function ---
-const getNestedValueFromPath = (entity: DisplayEntity | null, path: string): any => {
-  if (!entity) return undefined;
-  if (path.toLowerCase() === "state") {
-    return entity.state;
-  }
-  if (path.toLowerCase().startsWith('attributes.')) {
-    const attributePath = path.substring('attributes.'.length);
-    if (!attributePath) return undefined;
-    return attributePath.split('.').reduce((acc: any, part: string) => acc && acc[part], entity.attributes);
-  }
-  return undefined;
-};
+import { DEFAULT_ANIMATION_TYPE, DEFAULT_ANIMATION_DURATION, DEFAULT_ROTATION_SPEED, getNestedValueFromPath } from './widget-properties/properties-constants';
 
 
 // --- Needle Component ---
@@ -137,6 +125,8 @@ export const GaugeWidget: React.FC<GaugeWidgetProps> = ({
   }, [widget.haConnectionId, activeConnectionDetails, entitiesByConnection, primaryConnectionEntities]);
 
 
+  const now = useNow(timeValueTick(widget, widget.gaugeDecimals ?? 0));
+  const liveTime = isLiveTimeMode(widget.valueTimeMode);
   const {
     entity, numericValue, minValue, maxValue, valueAttributePath, segments, unit, needleColor,
     valueToPassToNeedle, displayGaugeValue
@@ -144,7 +134,9 @@ export const GaugeWidget: React.FC<GaugeWidgetProps> = ({
     const currentEntity = widget.entityId ? effectiveEntities[widget.entityId] : null;
     const currentPath = widget.valueAttributePath || DEFAULTS.VALUE_ATTRIBUTE_PATH;
     const rawValue = getNestedValueFromPath(currentEntity, currentPath);
-    const numValue = typeof rawValue === 'number' ? rawValue : parseFloat(String(rawValue));
+    // Time values ("00:20:20" as minutes, time since last_changed, …) resolve
+    // here too; `now` only ticks in the live modes.
+    const numValue = resolveWidgetNumber(widget, rawValue, currentEntity?.attributes?.unit_of_measurement, now) ?? NaN;
 
     const minVal = widget.minValue ?? DEFAULTS.MIN_VALUE;
     const maxVal = widget.maxValue ?? DEFAULTS.MAX_VALUE;
@@ -155,11 +147,11 @@ export const GaugeWidget: React.FC<GaugeWidgetProps> = ({
     return {
       entity: currentEntity, numericValue: numValue, minValue: minVal, maxValue: maxVal, valueAttributePath: currentPath,
       segments: widget.segments || JSON.parse(JSON.stringify(DEFAULTS.SEGMENTS)),
-      unit: widget.unit || DEFAULTS.UNIT,
+      unit: widget.unit || timeValueUnitLabel(widget) || DEFAULTS.UNIT,
       needleColor: widget.needleColor || DEFAULTS.NEEDLE_COLOR,
       valueToPassToNeedle: valToPass, displayGaugeValue: displayVal,
     };
-  }, [widget, effectiveEntities]);
+  }, [widget, effectiveEntities, now]);
 
   // --- Spring-animated value: the needle and value text morph instead of popping ---
   const springValue = useSpring(isNaN(numericValue) ? minValue : numericValue, {
@@ -167,8 +159,10 @@ export const GaugeWidget: React.FC<GaugeWidgetProps> = ({
   });
   const [sprungValue, setSprungValue] = useState(isNaN(numericValue) ? minValue : numericValue);
   useEffect(() => {
-    if (!isNaN(numericValue)) springValue.set(numericValue);
-  }, [numericValue, springValue]);
+    // A live time value moves every tick; jumping keeps the pie from
+    // re-rendering at animation-frame rate chasing a target that never settles.
+    if (!isNaN(numericValue)) { if (liveTime) springValue.jump(numericValue); else springValue.set(numericValue); }
+  }, [numericValue, springValue, liveTime]);
   useEffect(() => springValue.on('change', latest => setSprungValue(latest)), [springValue]);
 
   const arcMode = widget.gaugeArcMode || 'bands';
@@ -420,8 +414,8 @@ export const GaugeWidget: React.FC<GaugeWidgetProps> = ({
                 {Math.max(minValue, Math.min(maxValue, sprungValue)).toLocaleString(undefined, {
                   // Explicit decimals when set; otherwise the legacy heuristic
                   // (1 for temperature paths, up to 2 elsewhere).
-                  minimumFractionDigits: widget.gaugeDecimals ?? ((valueAttributePath || "").includes("temperature") ? 1 : 0),
-                  maximumFractionDigits: widget.gaugeDecimals ?? ((valueAttributePath || "").includes("temperature") ? 1 : 2),
+                  minimumFractionDigits: widget.gaugeDecimals ?? (hasTimeMode(widget.valueTimeMode) ? 0 : (valueAttributePath || "").includes("temperature") ? 1 : 0),
+                  maximumFractionDigits: widget.gaugeDecimals ?? (hasTimeMode(widget.valueTimeMode) ? 0 : (valueAttributePath || "").includes("temperature") ? 1 : 2),
                 })}
               </span>
               <span style={{ fontSize: `${unFontSize}px`, fontFamily: widget.unitFontFamily || DEFAULTS.UNIT_FONT_FAMILY, fontWeight: widget.unitFontWeight || DEFAULTS.UNIT_FONT_WEIGHT, color: 'hsl(var(--muted-foreground))', marginLeft: '4px', lineHeight: 1.1 }}>
