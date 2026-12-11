@@ -1,3 +1,21 @@
+# 0.13.3
+
+- **New: Room lights in Scene Lighting.** With any source other than Light
+  entity, add the room's real lamps as room lights: while the scene is dark,
+  a lamp that is on lifts it in its own colour, as strong as it is bright,
+  and by day the lamps change nothing. A Lift slider sets how far they take
+  the dark away. A sun-driven room now goes dark at night and lights up
+  again when its lamps come on.
+- **New: several lights in the Light entity source.** The brightest sets the
+  strength and their colours blend by brightness.
+- **New: Soften all edges on the Visual Box edge fade.** One-direction and
+  radial fades also fade every edge in by a share of the box, so the sides
+  the fade leaves solid, and the corners a radial misses, dissolve too, even
+  with the fade reaching beyond the box.
+- **New: "Let widgets reach past the group".** A group can stop clipping its
+  widgets, so light glows and edge-fade spill paint as they would ungrouped
+  when widgets are grouped to move as one. Off by default.
+
 # 0.13.2
 
 - **Fix: Scene Lighting on the Image widget now works.** It used the picture

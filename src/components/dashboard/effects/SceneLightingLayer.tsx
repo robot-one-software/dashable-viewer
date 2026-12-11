@@ -10,7 +10,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { DisplayEntity } from '@/types/home-assistant';
 import {
-  resolveSceneLook, SCENE_LIGHTING_DEFAULTS,
+  resolveSceneLook, sceneLightIds, combineLights, SCENE_LIGHTING_DEFAULTS,
   type SceneLightingConfig, type SceneLightingOverride, type SceneLook,
 } from '@/lib/sceneLighting';
 import { entityBrightnessPct, entityIsOn, entityLightColor } from '@/lib/lightColor';
@@ -49,20 +49,24 @@ export function useSceneLook(
   const now = useMinuteTick(enabled && (source === 'time' || source === 'sun'));
 
   const sunEntity = enabled && source === 'sun' ? entities[config?.sunEntityId || SCENE_LIGHTING_DEFAULTS.sunEntityId] : undefined;
-  const boundEntity = enabled && config?.entityId && (source === 'entity' || source === 'light') ? entities[config.entityId] : undefined;
+  const boundEntity = enabled && config?.entityId && source === 'entity' ? entities[config.entityId] : undefined;
+  // The light source's own light and any room lights: re-read when any of them updates.
+  const lightIds = enabled ? sceneLightIds(config) : [];
+  const lightEntities = lightIds.map(id => entities[id]);
+  const lightKey = lightIds.map((id, i) => { const e = lightEntities[i]; return e ? `${id}:${e.state}:${e.last_updated ?? ''}` : `${id}:-`; }).join('|');
 
   const look: SceneLook | null = useMemo(() => {
     if (!enabled || !config) return null;
-    const light = source === 'light'
-      ? { on: !!boundEntity && entityIsOn(boundEntity), color: entityLightColor(boundEntity), brightnessPct: entityBrightnessPct(boundEntity) }
+    const light = lightIds.length > 0
+      ? combineLights(lightEntities.map(e => ({ on: !!e && entityIsOn(e), color: entityLightColor(e), brightnessPct: entityBrightnessPct(e) })))
       : undefined;
     const scoped: Record<string, DisplayEntity> = {};
     if (sunEntity) scoped[config.sunEntityId || SCENE_LIGHTING_DEFAULTS.sunEntityId] = sunEntity;
     if (boundEntity && config.entityId) scoped[config.entityId] = boundEntity;
     return resolveSceneLook(config, scoped, { now, isEditing, override, light });
-    // Only the entities this layer reads should re-resolve it.
+    // Only the entities this layer reads should re-resolve it (lightKey stands for the lights).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, config, source, sunEntity, boundEntity, now, isEditing, override]);
+  }, [enabled, config, source, sunEntity, boundEntity, lightKey, now, isEditing, override]);
   return look;
 }
 

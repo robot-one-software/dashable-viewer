@@ -31,6 +31,8 @@ export interface EdgeFadeConfig {
   sides?: { top?: boolean; right?: boolean; bottom?: boolean; left?: boolean };
   /** Pixels the painted box grows on every side, so the fade runs out past the widget's bounds (default 0). */
   spill?: number;
+  /** linear and radial: also fade every edge in by this much (0–50 %), so no side stays hard (default 0). */
+  soften?: number;
 }
 
 export const EDGE_FADE_MAX_SPILL = 600;
@@ -91,10 +93,20 @@ export function edgeFadeMask(cfg: EdgeFadeConfig | null | undefined): EdgeFadeMa
   const far = edgeColor(strength);
   const mode = cfg.mode ?? EDGE_FADE_DEFAULTS.mode;
 
+  // Soften: every edge also fades in, so a one-direction or radial fade
+  // leaves no hard side (its far sides, or the corners a radial misses).
+  const soften = clamp(cfg.soften, 0, 50, 0);
+  const softened = (main: string): EdgeFadeMask => {
+    if (soften === 0) return { maskImage: main };
+    const h = `linear-gradient(to right, ${far} 0%, black ${soften}%, black ${100 - soften}%, ${far} 100%)`;
+    const v = `linear-gradient(to bottom, ${far} 0%, black ${soften}%, black ${100 - soften}%, ${far} 100%)`;
+    return { maskImage: `${main}, ${h}, ${v}`, maskComposite: 'intersect', webkitMaskComposite: 'source-in' };
+  };
+
   if (mode === 'linear') {
     const start = clamp(cfg.start, 0, 99, EDGE_FADE_DEFAULTS.start);
     const dir = (cfg.direction ?? EDGE_FADE_DEFAULTS.direction).replace('-', ' ');
-    return { maskImage: `linear-gradient(to ${dir}, black ${start}%, ${far} 100%)` };
+    return softened(`linear-gradient(to ${dir}, black ${start}%, ${far} 100%)`);
   }
 
   if (mode === 'radial') {
@@ -103,7 +115,7 @@ export function edgeFadeMask(cfg: EdgeFadeConfig | null | undefined): EdgeFadeMa
     const cy = clamp(cfg.centerY, 0, 100, EDGE_FADE_DEFAULTS.centerY);
     const shape = cfg.radialShape ?? EDGE_FADE_DEFAULTS.radialShape;
     const size = shape === 'circle' ? 'circle closest-side' : shape === 'ellipse-corners' ? 'ellipse farthest-corner' : 'ellipse closest-side';
-    return { maskImage: `radial-gradient(${size} at ${cx}% ${cy}%, black ${start}%, ${far} 100%)` };
+    return softened(`radial-gradient(${size} at ${cx}% ${cy}%, black ${start}%, ${far} 100%)`);
   }
 
   // edges: one gradient per axis, intersected.

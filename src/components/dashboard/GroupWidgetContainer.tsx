@@ -384,7 +384,11 @@ const GroupWidgetContainerComponent: React.FC<GroupWidgetContainerProps> = ({
       >
         <div
           className={cn(
-            "relative w-full h-full rounded-[inherit] overflow-hidden",
+            "relative w-full h-full rounded-[inherit]",
+            // Clipped by default so a rounded or shaped group stays tidy; a group
+            // can let its widgets paint past it (light glows, edge-fade spill),
+            // exactly as they would ungrouped.
+            widget.groupAllowOverflow ? "overflow-visible" : "overflow-hidden",
             isEditing && "pointer-events-none"
           )}
         >

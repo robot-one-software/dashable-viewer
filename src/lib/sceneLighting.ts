@@ -39,6 +39,15 @@ export interface SceneLightingConfig {
   entityMax?: number;
   /** light source: what shows while the light is off. */
   lightOffLook?: 'none' | 'night';
+  /**
+   * Lights that lift the scene. With the light source these join entityId as
+   * the lights the scene follows. With any other source they are room lights:
+   * while the scene is dark, a light that is on brightens it in its own
+   * colour, as strong as it is bright; by day they change nothing.
+   */
+  roomLights?: string[];
+  /** 0–100: how far room lights take the dark away (default 100). */
+  roomLightLift?: number;
   /** fixed source: solar elevation in degrees, −18..60. */
   fixedElevation?: number;
   preset: SceneLightingPreset;
@@ -75,6 +84,7 @@ export const SCENE_LIGHTING_DEFAULTS = {
   entityMin: 0,
   entityMax: 100,
   lightOffLook: 'none' as const,
+  roomLightLift: 100,
   fixedElevation: 30,
   preset: 'natural' as SceneLightingPreset,
   intensity: 100,
@@ -311,12 +321,77 @@ export function sceneLightingLook(cfg: SceneLightingConfig, solar: SolarState): 
   };
 }
 
+/** One light as the scene reads it (extracted by the caller, lightColor.ts helpers). */
+export interface LightReading { on: boolean; color?: string; brightnessPct?: number }
+
+/** The light entity ids a config follows: the light source's own light plus any room lights, deduplicated. */
+export function sceneLightIds(cfg: SceneLightingConfig | null | undefined): string[] {
+  if (!cfg) return [];
+  const ids = [...(cfg.source === 'light' && cfg.entityId ? [cfg.entityId] : []), ...(cfg.roomLights ?? [])];
+  return ids.filter((id, i) => !!id && ids.indexOf(id) === i);
+}
+
+/**
+ * Several lights as one: on when any is on, as bright as the brightest, in
+ * the brightness-weighted blend of the colours of those that are on.
+ */
+export function combineLights(lights: LightReading[]): LightReading {
+  const on = lights.filter(l => l.on);
+  if (on.length === 0) return { on: false };
+  let max = 0; let wsum = 0; const acc: Rgb = [0, 0, 0];
+  for (const l of on) {
+    const b = clamp(l.brightnessPct ?? 100, 0, 100);
+    const w = Math.max(b, 1);
+    const rgb = toRgb(l.color, WHITE);
+    acc[0] += rgb[0] * w; acc[1] += rgb[1] * w; acc[2] += rgb[2] * w; wsum += w;
+    if (b > max) max = b;
+  }
+  return { on: true, brightnessPct: max, color: cssRgb([Math.round(acc[0] / wsum), Math.round(acc[1] / wsum), Math.round(acc[2] / wsum)]) };
+}
+
+const lerpLook = (a: SceneLook, b: SceneLook, t: number): SceneLook => ({
+  tintColor: cssRgb(mixRgb(toRgb(a.tintColor, WHITE), toRgb(b.tintColor, WHITE), t)),
+  tintOpacity: fixed(lerp(a.tintOpacity, b.tintOpacity, t)),
+  keyColor: cssRgb(mixRgb(toRgb(a.keyColor, WHITE), toRgb(b.keyColor, WHITE), t)),
+  keyX: fixed(lerp(a.keyX, b.keyX, t)),
+  keyY: fixed(lerp(a.keyY, b.keyY, t)),
+  keyOpacity: fixed(lerp(a.keyOpacity, b.keyOpacity, t)),
+  keyRadius: Math.round(lerp(a.keyRadius, b.keyRadius, t)),
+});
+
+/** 0 (the tint does not darken) … ~0.65 (full night): how much a look darkens what is beneath. */
+const lookDarkness = (look: SceneLook): number => {
+  const [r, g, b] = toRgb(look.tintColor, WHITE);
+  const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  return look.tintOpacity * (1 - lum);
+};
+
+/**
+ * Room lights lift a dark scene: the base look blends towards the lights'
+ * own look by how bright they are, how far the lift is set, and how dark the
+ * base is, so at full day a lamp changes nothing and at night it lights the
+ * room in its colour.
+ */
+export function liftLook(cfg: SceneLightingConfig, base: SceneLook, light: LightReading): SceneLook {
+  if (!light.on) return base;
+  const lit = lightLook({ ...cfg, lightOffLook: 'none' }, light);
+  if (!lit) return base;
+  const b = clamp(light.brightnessPct ?? 100, 0, 100) / 100;
+  const lift = clamp(cfg.roomLightLift ?? SCENE_LIGHTING_DEFAULTS.roomLightLift, 0, 100) / 100;
+  const dark = clamp(lookDarkness(base) / 0.45, 0, 1);
+  const k = b * lift * dark;
+  if (k <= 0) return base;
+  // The lit look keeps its own tint opacity at full lift but never darkens more than the base did.
+  const target: SceneLook = { ...lit, tintOpacity: Math.min(lit.tintOpacity, Math.max(base.tintOpacity, lit.tintOpacity)) };
+  return lerpLook(base, target, k);
+}
+
 /**
  * The light-entity source: the scene takes the light's colour, as strong as
  * the light is bright. Off → nothing, or the night look when configured.
  * Colour and brightness are extracted by the caller (lightColor.ts helpers).
  */
-export function lightLook(cfg: SceneLightingConfig, light: { on: boolean; color?: string; brightnessPct?: number }): SceneLook | null {
+export function lightLook(cfg: SceneLightingConfig, light: LightReading): SceneLook | null {
   if (!light.on) {
     return (cfg.lightOffLook ?? SCENE_LIGHTING_DEFAULTS.lightOffLook) === 'night'
       ? sceneLightingLook(cfg, { elevation: MIN_ELEVATION, azimuthX: 0.5, rising: false })
@@ -342,8 +417,8 @@ export interface ResolveSceneOptions {
   now?: Date;
   isEditing?: boolean;
   override?: SceneLightingOverride;
-  /** For the light source: the bound light, already read by the caller. */
-  light?: { on: boolean; color?: string; brightnessPct?: number };
+  /** The lights of sceneLightIds(cfg), combined (combineLights), already read by the caller. */
+  light?: LightReading;
 }
 
 /** A nested attribute path like "attributes.elevation" or plain "state". */
@@ -371,11 +446,14 @@ export function resolveSceneLook(
   if (override?.mode === 'off') return null;
   const effective: SceneLightingConfig = override?.mode === 'preset' ? { ...cfg, preset: override.preset } : cfg;
 
+  // Room lights lift whatever the source (or a preview / fixed override) gives.
+  const lifted = (base: SceneLook): SceneLook => opts.light && (cfg.roomLights?.length ?? 0) > 0 ? liftLook(effective, base, opts.light) : base;
+
   if (opts.isEditing && typeof cfg.previewElevation === 'number') {
-    return sceneLightingLook(effective, solarFromElevation(cfg.previewElevation));
+    return lifted(sceneLightingLook(effective, solarFromElevation(cfg.previewElevation)));
   }
   if (override?.mode === 'fixed') {
-    return sceneLightingLook(effective, solarFromElevation(override.elevation));
+    return lifted(sceneLightingLook(effective, solarFromElevation(override.elevation)));
   }
 
   const source = cfg.source ?? SCENE_LIGHTING_DEFAULTS.source;
@@ -395,7 +473,7 @@ export function resolveSceneLook(
   } else {
     solar = solarFromTime(opts.now ?? new Date(), cfg.sunriseTime, cfg.sunsetTime, cfg.timeZone);
   }
-  return sceneLightingLook(effective, solar);
+  return lifted(sceneLightingLook(effective, solar));
 }
 
 /** A short label for an elevation, for the editor's preview slider. */

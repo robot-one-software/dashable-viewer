@@ -586,6 +586,8 @@ export interface WidgetConfig {
   autoHideTrigger?: import('@/lib/autoHide').AutoHideTrigger;
   /** Group: 'state' (default) or 'attributes.<name>' — watch that attribute of the watched entity instead. */
   autoHideValuePath?: string;
+  /** Group: let its widgets paint past the group's bounds (light glows, edge-fade spill, shadows), as they would ungrouped. */
+  groupAllowOverflow?: boolean;
 
   // Time values (Gauge, Linear Gauge, Radial Progress — see src/lib/timeValue)
   /** Read the value as a number (default), a duration, or a moment measured from now. */
