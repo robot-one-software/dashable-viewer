@@ -23,7 +23,6 @@ import { useStyleTemplate } from '@/hooks/useStyleTemplate';
 import {
   getFriendlyNameHelper,
   getNestedValueFromPath,
-  evaluateCondition,
   DEFAULT_BUTTON_TEXT,
   DEFAULT_BUTTON_STYLE,
   DEFAULT_BUTTON_FONT_FAMILY,
@@ -49,6 +48,7 @@ import {
   DEFAULT_ROTATION_SPEED,
   applyTransforms,
 } from './widget-properties/properties-constants';
+import { useConditionOverrides } from '@/hooks/useConditionOverrides';
 
 interface ButtonWidgetProps {
   widget: WidgetConfig;
@@ -243,6 +243,7 @@ export const ButtonWidget: React.FC<ButtonWidgetProps> = ({
     }
   }, [isEditing, widget, effectiveEntities, callService, onInitiateNavigation, dashboardConfig, updateTargetWidget, toggledWidgetOriginalStates, latchStates, effectiveLatchIndex]);
 
+  const conditionOverrides = useConditionOverrides(widget, effectiveEntities);
   const {
     shouldHide,
     currentButtonText: memoButtonText,
@@ -273,36 +274,20 @@ export const ButtonWidget: React.FC<ButtonWidgetProps> = ({
     let fontSize = widget.fontSize || DEFAULT_BUTTON_FONT_SIZE_PX;
     let fontWeight = widget.fontWeight || DEFAULT_BUTTON_FONT_WEIGHT;
 
-    const conditionalStylingIsEnabled = widget.conditionalStylingEnabled ?? DEFAULT_BUTTON_CONDITIONAL_STYLING_ENABLED;
-    const stylingConfigs = widget.conditionalStylingConfigs || DEFAULT_BUTTON_CONDITIONAL_STYLING_CONFIGS;
-
-    if (conditionalStylingIsEnabled && stylingConfigs && stylingConfigs.length > 0) {
-      // Apply EVERY matching condition (not just the first) so different
-      // conditions can stack; later matching conditions win per key.
-      for (const condition of stylingConfigs) {
-        if (condition.entityId) {
-          const monitoredEntity = effectiveEntities[condition.entityId];
-          if (monitoredEntity) {
-            const actualValue = getNestedValueFromPath(monitoredEntity, condition.attributePath || 'state');
-            const conditionMet = evaluateCondition(actualValue, condition.operator, condition.value);
-
-            if (conditionMet) {
-              if (condition.hideWidget) {
-                hide = true;
-              }
-              // Still apply styles even if hidden, so preview in edit mode is correct
-              btnText = condition.buttonText || condition.labelText || btnText;
-              txtColor = condition.textColor || txtColor;
-              textAlign = condition.textAlign || textAlign;
-              verticalAlign = condition.verticalAlign || verticalAlign;
-              bgColor = condition.backgroundColor || bgColor;
-              fontFamily = condition.fontFamily ?? fontFamily;
-              fontSize = condition.fontSize ?? fontSize;
-              fontWeight = condition.fontWeight ?? fontWeight;
-            }
-          }
-        }
+    // Every matching rule applies, later ones win per key (shared engine).
+    for (const condition of conditionOverrides) {
+      if (condition.hideWidget) {
+        hide = true;
       }
+      // Still apply styles even if hidden, so preview in edit mode is correct
+      btnText = condition.buttonText || condition.labelText || btnText;
+      txtColor = condition.textColor || txtColor;
+      textAlign = condition.textAlign || textAlign;
+      verticalAlign = condition.verticalAlign || verticalAlign;
+      bgColor = condition.backgroundColor || bgColor;
+      fontFamily = condition.fontFamily ?? fontFamily;
+      fontSize = condition.fontSize ?? fontSize;
+      fontWeight = condition.fontWeight ?? fontWeight;
     }
 
     // Apply transforms to button text if configured
@@ -327,7 +312,7 @@ export const ButtonWidget: React.FC<ButtonWidgetProps> = ({
       currentFontSize: fontSize,
       currentFontWeight: fontWeight,
     };
-  }, [widget, effectiveEntities]);
+  }, [widget, effectiveEntities, conditionOverrides]);
 
   // Latch-state overrides: the active state's text/colors ARE the visual
   // indicator of which state the button is in.

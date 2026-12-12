@@ -16,7 +16,6 @@ import { useStyleTemplate } from '@/hooks/useStyleTemplate';
 import {
   getFriendlyNameHelper,
   getNestedValueFromPath,
-  evaluateCondition,
   DEFAULT_SLIDER_TRACK_COLOR_ON_HEX,
   DEFAULT_SLIDER_TRACK_COLOR_OFF_HEX,
   DEFAULT_SLIDER_TEXT_COLOR_ON_HEX,
@@ -30,6 +29,7 @@ import {
   applyTransforms,
 } from './widget-properties/properties-constants';
 import type { HACallServiceMessage } from '@/types/home-assistant';
+import { useConditionOverrides } from '@/hooks/useConditionOverrides';
 
 interface SliderWidgetProps {
   widget: WidgetConfig;
@@ -240,6 +240,7 @@ export const SliderWidget: React.FC<SliderWidgetProps> = ({
     }
   }, [entity, widget.valueAttributePath, widget.minValue, widget.maxValue, isDragging, resolveAutoFallbackValue]);
 
+  const conditionOverrides = useConditionOverrides(widget, effectiveEntities);
   const computedStylesAndState = useMemo(() => {
     const defaults = {
       shouldHide: false,
@@ -262,42 +263,32 @@ export const SliderWidget: React.FC<SliderWidgetProps> = ({
       textAlign: widget.textAlign || DEFAULT_TEXT_ALIGN,
     };
     let computedResult = { ...defaults };
-    if (widget.conditionalStylingEnabled && widget.conditionalStylingConfigs) {
-      // Apply EVERY matching condition (not just the first) so different
-      // conditions can stack; later matching conditions win per key.
-      for (const cond of widget.conditionalStylingConfigs) {
-        if (cond.entityId) {
-          const monitoredEntity = effectiveEntities[cond.entityId];
-          if (monitoredEntity) {
-            const actualValue = getNestedValueFromPath(monitoredEntity, cond.attributePath || 'state');
-            if (evaluateCondition(actualValue, cond.operator, cond.value)) {
-              computedResult = {
-                ...computedResult,
-                shouldHide: computedResult.shouldHide || (cond.hideWidget ?? false),
-                x: cond.x ?? computedResult.x,
-                y: cond.y ?? computedResult.y,
-                width: cond.width ?? computedResult.width,
-                height: cond.height ?? computedResult.height,
-                trackColor: cond.trackColor || computedResult.trackColor,
-                barColor: cond.barColor || computedResult.barColor,
-                thumbColor: cond.thumbColor || computedResult.thumbColor,
-                hideThumb: cond.hideThumb ?? computedResult.hideThumb,
-                // borderRadius* and rotation intentionally not overridden by conditions (preserves original behavior)
-                displayText: cond.customText !== undefined ? cond.customText : computedResult.displayText,
-                flipHorizontal: cond.flipHorizontal ?? computedResult.flipHorizontal,
-                flipVertical: cond.flipVertical ?? computedResult.flipVertical,
-                fontFamily: cond.fontFamily ?? computedResult.fontFamily,
-                fontSize: cond.fontSize ?? computedResult.fontSize,
-                fontWeight: cond.fontWeight ?? computedResult.fontWeight,
-                textAlign: cond.textAlign ?? computedResult.textAlign,
-              };
-            }
-          }
-        }
-      }
+    // Every matching rule applies, later ones win per key (shared engine).
+    for (const condition of conditionOverrides) {
+      computedResult = {
+        ...computedResult,
+        shouldHide: computedResult.shouldHide || (condition.hideWidget ?? false),
+        x: condition.x ?? computedResult.x,
+        y: condition.y ?? computedResult.y,
+        width: condition.width ?? computedResult.width,
+        height: condition.height ?? computedResult.height,
+        trackColor: condition.trackColor || computedResult.trackColor,
+        barColor: condition.barColor || computedResult.barColor,
+        thumbColor: condition.thumbColor || computedResult.thumbColor,
+        hideThumb: condition.hideThumb ?? computedResult.hideThumb,
+        // borderRadius* and rotation intentionally not overridden by conditions (preserves original behavior)
+        displayText: condition.customText !== undefined ? condition.customText : computedResult.displayText,
+        flipHorizontal: condition.flipHorizontal ?? computedResult.flipHorizontal,
+        flipVertical: condition.flipVertical ?? computedResult.flipVertical,
+        fontFamily: condition.fontFamily ?? computedResult.fontFamily,
+        fontSize: condition.fontSize ?? computedResult.fontSize,
+        fontWeight: condition.fontWeight ?? computedResult.fontWeight,
+        textAlign: condition.textAlign ?? computedResult.textAlign,
+      };
+
     }
     return computedResult;
-  }, [widget, effectiveEntities, entity]);
+  }, [conditionOverrides, widget, effectiveEntities, entity]);
 
   const calculateValueFromPosition = useCallback((event: React.MouseEvent<HTMLDivElement> | React.TouchEvent<HTMLDivElement> | MouseEvent | TouchEvent): number => {
     const el = trackRef.current;

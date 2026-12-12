@@ -10,7 +10,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { DisplayEntity } from '@/types/home-assistant';
 import {
-  resolveSceneLook, sceneLightIds, combineLights, SCENE_LIGHTING_DEFAULTS,
+  resolveSceneLook, sceneLightIds, combineLights, effectiveSceneConfig, sceneTransitionMs, SCENE_LIGHTING_DEFAULTS,
   type SceneLightingConfig, type SceneLightingOverride, type SceneLook,
 } from '@/lib/sceneLighting';
 import { entityBrightnessPct, entityIsOn, entityLightColor } from '@/lib/lightColor';
@@ -38,13 +38,16 @@ const useMinuteTick = (active: boolean): Date => {
 
 /** The look a config resolves to right now, re-resolved on the minute while it depends on the clock. */
 export function useSceneLook(
-  config: SceneLightingConfig | null | undefined,
+  baseConfig: SceneLightingConfig | null | undefined,
   entities: Record<string, DisplayEntity>,
   isEditing = false,
   override?: SceneLightingOverride,
 ): SceneLook | null {
+  // A conditional override may turn lighting on, adjust it or replace it: read
+  // the entities the effective config names, not the widget's own.
+  const config = useMemo(() => effectiveSceneConfig(baseConfig, override), [baseConfig, override]);
   const source = config?.source ?? SCENE_LIGHTING_DEFAULTS.source;
-  const enabled = !!config?.enabled && override?.mode !== 'off';
+  const enabled = !!config?.enabled;
   // The sun source also uses the clock until sun.sun arrives.
   const now = useMinuteTick(enabled && (source === 'time' || source === 'sun'));
 
@@ -63,17 +66,17 @@ export function useSceneLook(
     const scoped: Record<string, DisplayEntity> = {};
     if (sunEntity) scoped[config.sunEntityId || SCENE_LIGHTING_DEFAULTS.sunEntityId] = sunEntity;
     if (boundEntity && config.entityId) scoped[config.entityId] = boundEntity;
-    return resolveSceneLook(config, scoped, { now, isEditing, override, light });
+    return resolveSceneLook(config, scoped, { now, isEditing, light });
     // Only the entities this layer reads should re-resolve it (lightKey stands for the lights).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, config, source, sunEntity, boundEntity, lightKey, now, isEditing, override]);
+  }, [enabled, config, source, sunEntity, boundEntity, lightKey, now, isEditing]);
   return look;
 }
 
 export const SceneLightingLayer: React.FC<SceneLightingLayerProps> = ({ config, entities, isEditing = false, override, style }) => {
   const look = useSceneLook(config, entities, isEditing, override);
   if (!look) return null;
-  const ms = Math.max(0, config?.transitionMs ?? SCENE_LIGHTING_DEFAULTS.transitionMs);
+  const ms = sceneTransitionMs(config, override);
   const transition = `background-color ${ms}ms ease, opacity ${ms}ms ease`;
 
   return (

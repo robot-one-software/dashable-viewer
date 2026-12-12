@@ -8,11 +8,12 @@ import { cn } from '@/lib/utils';
 import { runWidgetTargetAction, runActionSequence } from '@/lib/widgetActions';
 import { GripVertical, Smile } from 'lucide-react';
 import { icons } from '@/components/icons';
-import { getNestedValueFromPath, evaluateCondition, DEFAULT_ANIMATION_TYPE, DEFAULT_ANIMATION_DURATION, DEFAULT_ROTATION_SPEED, DEFAULT_ICON_COLOR, DEFAULT_ICON_FILL_COLOR, DEFAULT_ICON_NAME, DEFAULT_ICON_SIZE_PX, DEFAULT_BACKGROUND_COLOR } from './widget-properties/properties-constants';
+import { DEFAULT_ANIMATION_TYPE, DEFAULT_ANIMATION_DURATION, DEFAULT_ROTATION_SPEED, DEFAULT_ICON_COLOR, DEFAULT_ICON_FILL_COLOR, DEFAULT_ICON_NAME, DEFAULT_ICON_SIZE_PX, DEFAULT_BACKGROUND_COLOR } from './widget-properties/properties-constants';
 import { useEntityStore } from '@/stores/entityStore';
 import { useHomeAssistant } from '@/hooks/useHomeAssistant';
 import { goToDashboardPage } from '@/stores/dashboardPagesStore';
 import { resolveDynamicColor } from '@/lib/dynamicColor';
+import { useConditionOverrides } from '@/hooks/useConditionOverrides';
 
 interface IconWidgetProps {
   widget: WidgetConfig;
@@ -58,6 +59,7 @@ export const IconWidget: React.FC<IconWidgetProps> = ({
     }
   };
 
+  const conditionOverrides = useConditionOverrides(widget);
   const computedStylesAndIcon = useMemo(() => {
     const defaults = {
       shouldHide: false,
@@ -82,48 +84,33 @@ export const IconWidget: React.FC<IconWidgetProps> = ({
 
     let computedResult = { ...defaults };
 
-    if (widget.conditionalStylingEnabled && widget.conditionalStylingConfigs && widget.conditionalStylingConfigs.length > 0) {
-      const connId = widget.haConnectionId || activeConnectionDetails?.id;
-      const entities = connId ? entitiesByConnection.get(connId) || {} : {};
+    // Every matching rule applies, later ones win per key (shared engine).
+    for (const condition of conditionOverrides) {
+      computedResult = {
+        shouldHide: computedResult.shouldHide || !!condition.hideWidget,
+        iconSourceType: condition.iconSourceType || computedResult.iconSourceType,
+        emojiCharacter: condition.emojiCharacter || computedResult.emojiCharacter,
+        iconName: condition.iconName || computedResult.iconName,
+        iconColor: condition.iconColor || computedResult.iconColor,
+        iconFillColor: condition.iconFillColor || computedResult.iconFillColor,
+        iconSize: condition.iconSize || computedResult.iconSize,
+        backgroundColor: condition.backgroundColor || computedResult.backgroundColor,
+        rotation: condition.rotation ?? computedResult.rotation,
+        animationType: condition.animationType || computedResult.animationType,
+        animationDuration: condition.animationDuration ?? computedResult.animationDuration,
+        animationRotationSpeed: condition.animationRotationSpeed ?? computedResult.animationRotationSpeed,
+        borderRadiusTopLeft: condition.borderRadiusTopLeft ?? computedResult.borderRadiusTopLeft,
+        borderRadiusTopRight: condition.borderRadiusTopRight ?? computedResult.borderRadiusTopRight,
+        borderRadiusBottomRight: condition.borderRadiusBottomRight ?? computedResult.borderRadiusBottomRight,
+        borderRadiusBottomLeft: condition.borderRadiusBottomLeft ?? computedResult.borderRadiusBottomLeft,
+        flipHorizontal: condition.flipHorizontal ?? computedResult.flipHorizontal,
+        flipVertical: condition.flipVertical ?? computedResult.flipVertical,
+      };
 
-      // Apply EVERY matching condition (not just the first) so different
-      // conditions can stack; later matching conditions win for shared keys.
-      for (const condition of widget.conditionalStylingConfigs) {
-        if (condition.entityId) {
-          const monitoredEntity = entities[condition.entityId];
-          if (monitoredEntity) {
-            const actualValue = getNestedValueFromPath(monitoredEntity, condition.attributePath);
-            const conditionMet = evaluateCondition(actualValue, condition.operator, condition.value);
-
-            if (conditionMet) {
-              computedResult = {
-                shouldHide: computedResult.shouldHide || !!condition.hideWidget,
-                iconSourceType: condition.iconSourceType || computedResult.iconSourceType,
-                emojiCharacter: condition.emojiCharacter || computedResult.emojiCharacter,
-                iconName: condition.iconName || computedResult.iconName,
-                iconColor: condition.iconColor || computedResult.iconColor,
-                iconFillColor: condition.iconFillColor || computedResult.iconFillColor,
-                iconSize: condition.iconSize || computedResult.iconSize,
-                backgroundColor: condition.backgroundColor || computedResult.backgroundColor,
-                rotation: condition.rotation ?? computedResult.rotation,
-                animationType: condition.animationType || computedResult.animationType,
-                animationDuration: condition.animationDuration ?? computedResult.animationDuration,
-                animationRotationSpeed: condition.animationRotationSpeed ?? computedResult.animationRotationSpeed,
-                borderRadiusTopLeft: condition.borderRadiusTopLeft ?? computedResult.borderRadiusTopLeft,
-                borderRadiusTopRight: condition.borderRadiusTopRight ?? computedResult.borderRadiusTopRight,
-                borderRadiusBottomRight: condition.borderRadiusBottomRight ?? computedResult.borderRadiusBottomRight,
-                borderRadiusBottomLeft: condition.borderRadiusBottomLeft ?? computedResult.borderRadiusBottomLeft,
-                flipHorizontal: condition.flipHorizontal ?? computedResult.flipHorizontal,
-                flipVertical: condition.flipVertical ?? computedResult.flipVertical,
-              };
-            }
-          }
-        }
-      }
     }
 
     return computedResult;
-  }, [widget, entitiesByConnection, activeConnectionDetails]);
+  }, [conditionOverrides, widget]);
 
   if (computedStylesAndIcon.shouldHide && !isEditing) {
     return null;

@@ -15,8 +15,6 @@ import { runActionSequence } from '@/lib/widgetActions';
 import { useStyleTemplate } from '@/hooks/useStyleTemplate';
 import {
   getFriendlyNameHelper,
-  evaluateCondition,
-  getNestedValueFromPath,
   DEFAULT_SLIDER_TRACK_COLOR_ON_HEX,
   DEFAULT_SLIDER_TRACK_COLOR_OFF_HEX,
   DEFAULT_SLIDER_TEXT_COLOR_ON_HEX,
@@ -29,6 +27,7 @@ import {
   DEFAULT_ROTATION_SPEED,
   DEFAULT_COLOR_SELECTION_DURATION,
 } from './widget-properties/properties-constants';
+import { useConditionOverrides } from '@/hooks/useConditionOverrides';
 
 interface ToggleSliderWidgetProps {
   widget: WidgetConfig;
@@ -157,36 +156,24 @@ export const ToggleSliderWidget: React.FC<ToggleSliderWidgetProps> = ({
     });
   }, [allEntityIds, effectiveEntities]);
 
+  const conditionOverrides = useConditionOverrides(widget, effectiveEntities);
   const conditionalOverrides = useMemo((): Partial<ConditionConfig> => {
-    if (!widget.conditionalStylingEnabled || !widget.conditionalStylingConfigs) return {};
-
-    // Apply EVERY matching condition (not just the first) so different
-    // conditions can stack; later matching conditions win per key.
+    // Every matching rule applies, later ones win per key (shared engine).
     let overrides: Partial<ConditionConfig> = {};
-    const connId = widget.haConnectionId || activeConnectionDetails?.id;
-    for (const condition of widget.conditionalStylingConfigs) {
-      if (condition.entityId && connId) {
-        const entities = entitiesByConnection.get(connId) || {};
-        const entity = entities[condition.entityId];
-        if (entity) {
-          const actualValue = getNestedValueFromPath(entity, condition.attributePath);
-          if (evaluateCondition(actualValue, condition.operator, condition.value)) {
-            overrides = {
-              ...overrides,
-              sliderTrackColorOn: condition.sliderTrackColorOn ?? overrides.sliderTrackColorOn,
-              sliderTrackColorOff: condition.sliderTrackColorOff ?? overrides.sliderTrackColorOff,
-              sliderTextColorOn: condition.sliderTextColorOn ?? overrides.sliderTextColorOn,
-              sliderTextColorOff: condition.sliderTextColorOff ?? overrides.sliderTextColorOff,
-              fontFamily: condition.fontFamily ?? overrides.fontFamily,
-              fontSize: condition.fontSize ?? overrides.fontSize,
-              fontWeight: condition.fontWeight ?? overrides.fontWeight,
-            };
-          }
-        }
-      }
+    for (const condition of conditionOverrides) {
+      overrides = {
+        ...overrides,
+        sliderTrackColorOn: condition.sliderTrackColorOn ?? overrides.sliderTrackColorOn,
+        sliderTrackColorOff: condition.sliderTrackColorOff ?? overrides.sliderTrackColorOff,
+        sliderTextColorOn: condition.sliderTextColorOn ?? overrides.sliderTextColorOn,
+        sliderTextColorOff: condition.sliderTextColorOff ?? overrides.sliderTextColorOff,
+        fontFamily: condition.fontFamily ?? overrides.fontFamily,
+        fontSize: condition.fontSize ?? overrides.fontSize,
+        fontWeight: condition.fontWeight ?? overrides.fontWeight,
+      };
     }
     return overrides;
-  }, [widget.conditionalStylingEnabled, widget.conditionalStylingConfigs, widget.haConnectionId, activeConnectionDetails, entitiesByConnection]);
+  }, [conditionOverrides]);
 
   const handleToggle = async () => {
     if (isEditing || allEntityIds.length === 0) return;

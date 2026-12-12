@@ -9,10 +9,10 @@ import type { DisplayEntity, HACallServiceMessage } from '@/types/home-assistant
 import { cn } from '@/lib/utils';
 import { GripVertical, VideoOff, AlertTriangle, Webcam, MicOff, Mic, Loader2, VideoOffIcon } from 'lucide-react';
 import { useDashboardStore } from '@/stores/dashboardStore';
-import { useEntityStore } from '@/stores/entityStore';
 import { useHomeAssistant } from '@/hooks/useHomeAssistant';
-import { getNestedValueFromPath, evaluateCondition, DEFAULT_IMAGE_SCALE, DEFAULT_ANIMATION_TYPE, DEFAULT_ANIMATION_DURATION, DEFAULT_ROTATION_SPEED } from './widget-properties/properties-constants';
+import { DEFAULT_IMAGE_SCALE, DEFAULT_ANIMATION_TYPE, DEFAULT_ANIMATION_DURATION, DEFAULT_ROTATION_SPEED } from './widget-properties/properties-constants';
 import { Button } from '@/components/ui/button';
+import { useConditionOverrides } from '@/hooks/useConditionOverrides';
 
 
 interface LocalMediaWidgetProps {
@@ -47,9 +47,8 @@ export const LocalMediaWidget: React.FC<LocalMediaWidgetProps> = ({
 
   const [isMuted, setIsMuted] = useState(widget.defaultMuted ?? true);
 
-  const { entitiesByConnection } = useEntityStore();
-  const { activeConnectionDetails } = useHomeAssistant();
 
+  const conditionOverrides = useConditionOverrides(widget);
   const computedStyles = useMemo(() => {
     const defaults = {
       shouldHide: false,
@@ -72,45 +71,30 @@ export const LocalMediaWidget: React.FC<LocalMediaWidgetProps> = ({
 
     let computedResult = { ...defaults };
 
-    if (widget.conditionalStylingEnabled && widget.conditionalStylingConfigs?.length) {
-      const connId = widget.haConnectionId || activeConnectionDetails?.id;
-      const entities = connId ? entitiesByConnection.get(connId) || {} : {};
+    // Every matching rule applies, later ones win per key (shared engine).
+    for (const condition of conditionOverrides) {
+      computedResult = {
+        shouldHide: computedResult.shouldHide || !!condition.hideWidget,
+        backgroundColor: condition.backgroundColor || computedResult.backgroundColor,
+        borderRadiusTopLeft: condition.borderRadiusTopLeft ?? computedResult.borderRadiusTopLeft,
+        borderRadiusTopRight: condition.borderRadiusTopRight ?? computedResult.borderRadiusTopRight,
+        borderRadiusBottomRight: condition.borderRadiusBottomRight ?? computedResult.borderRadiusBottomRight,
+        borderRadiusBottomLeft: condition.borderRadiusBottomLeft ?? computedResult.borderRadiusBottomLeft,
+        rotation: condition.rotation ?? computedResult.rotation,
+        borderColor: condition.borderColor || computedResult.borderColor,
+        borderWidth: condition.borderWidth ?? computedResult.borderWidth,
+        x: condition.x ?? computedResult.x,
+        y: condition.y ?? computedResult.y,
+        width: condition.width ?? computedResult.width,
+        height: condition.height ?? computedResult.height,
+        flipHorizontal: condition.flipHorizontal ?? computedResult.flipHorizontal,
+        flipVertical: condition.flipVertical ?? computedResult.flipVertical,
+        opacity: condition.opacity ?? computedResult.opacity,
+      };
 
-      // Apply EVERY matching condition (not just the first) so different
-      // conditions can stack; later matching conditions win for shared keys.
-      for (const condition of widget.conditionalStylingConfigs) {
-        if (condition.entityId) {
-          const monitoredEntity = entities[condition.entityId];
-          if (monitoredEntity) {
-            const actualValue = getNestedValueFromPath(monitoredEntity, condition.attributePath || 'state');
-            const conditionMet = evaluateCondition(actualValue, condition.operator, condition.value);
-
-            if (conditionMet) {
-              computedResult = {
-                shouldHide: computedResult.shouldHide || !!condition.hideWidget,
-                backgroundColor: condition.backgroundColor || computedResult.backgroundColor,
-                borderRadiusTopLeft: condition.borderRadiusTopLeft ?? computedResult.borderRadiusTopLeft,
-                borderRadiusTopRight: condition.borderRadiusTopRight ?? computedResult.borderRadiusTopRight,
-                borderRadiusBottomRight: condition.borderRadiusBottomRight ?? computedResult.borderRadiusBottomRight,
-                borderRadiusBottomLeft: condition.borderRadiusBottomLeft ?? computedResult.borderRadiusBottomLeft,
-                rotation: condition.rotation ?? computedResult.rotation,
-                borderColor: condition.borderColor || computedResult.borderColor,
-                borderWidth: condition.borderWidth ?? computedResult.borderWidth,
-                x: condition.x ?? computedResult.x,
-                y: condition.y ?? computedResult.y,
-                width: condition.width ?? computedResult.width,
-                height: condition.height ?? computedResult.height,
-                flipHorizontal: condition.flipHorizontal ?? computedResult.flipHorizontal,
-                flipVertical: condition.flipVertical ?? computedResult.flipVertical,
-                opacity: condition.opacity ?? computedResult.opacity,
-              };
-            }
-          }
-        }
-      }
     }
     return computedResult;
-  }, [widget, entitiesByConnection, activeConnectionDetails]);
+  }, [conditionOverrides, widget]);
 
 
   const stopCurrentStream = useCallback(() => {

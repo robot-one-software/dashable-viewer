@@ -1,11 +1,10 @@
 'use client';
 
-import React from 'react';
+import React, { useMemo } from 'react';
 import type { WidgetConfig } from '@/types/dashboard';
 import type { HACallServiceMessage, DisplayEntity } from '@/types/home-assistant';
-import { useEntityStore } from '@/stores/entityStore';
-import { useHomeAssistant } from '@/hooks/useHomeAssistant';
-import { evaluateCondition, getNestedValueFromPath } from './widget-properties/properties-constants';
+import { useConditionOverrides } from '@/hooks/useConditionOverrides';
+import { applyUniversalOverrides, conditionsHaveShowRules } from '@/lib/conditions';
 
 // Import all known widget components
 import { LabelWidget } from './LabelWidget';
@@ -151,38 +150,33 @@ export function WidgetRenderer({
     // wrapper carries the full chain and the content renders untransformed.
     const depthActive = widget.depthEffect === 'recessed' || widget.depthEffect === 'raised';
     const depthHas3d = depthActive && !!(widget.perspective || widget.rotateX || widget.rotateY || widget.rotateZ || widget.rotation);
+
+    // Conditional styling, evaluated once here for every widget type. The
+    // universal overrides (position, size, opacity, background, border,
+    // animation) are folded into the config the widget receives, so widget
+    // types without their own conditional code honour them too; hide/show are
+    // decided below. Widgets with their own merge code re-read the same list
+    // through the same hook, which is memoised per widget.
+    const matchedConditions = useConditionOverrides(widget);
+    const styledWidget = useMemo(() => applyUniversalOverrides(widget, matchedConditions), [widget, matchedConditions]);
     const contentWidget = depthHas3d
-        ? { ...widget, perspective: undefined, rotateX: undefined, rotateY: undefined, rotateZ: undefined, rotation: undefined }
-        : widget;
-    // "Show widget" conditional rules: the widget is hidden UNLESS at least one
-    // matches. Evaluated centrally so every widget type supports it (the
-    // per-widget conditional code only knows the hideWidget flag). Action
-    // show/hide overrides still take precedence once fired.
-    const { entitiesByConnection: condEntitiesByConnection } = useEntityStore();
-    const { activeConnectionDetails: condActiveConn } = useHomeAssistant();
-    const showRules = (widget.conditionalStylingEnabled && widget.conditionalStylingConfigs)
-        ? widget.conditionalStylingConfigs.filter(c => c.showWidget)
-        : [];
-    let condShowHidden = false;
-    if (showRules.length > 0) {
-        const connId = widget.haConnectionId || condActiveConn?.id;
-        const condEntities = (connId ? condEntitiesByConnection.get(connId) : undefined) || entities || {};
-        const anyMet = showRules.some(c => {
-            if (!c.entityId) return false;
-            const ent = (condEntities as Record<string, any>)[c.entityId];
-            if (!ent) return false;
-            return evaluateCondition(getNestedValueFromPath(ent, c.attributePath || 'state'), c.operator, c.value);
-        });
-        condShowHidden = !anyMet;
-    }
+        ? { ...styledWidget, perspective: undefined, rotateX: undefined, rotateY: undefined, rotateZ: undefined, rotation: undefined }
+        : styledWidget;
+
+    // "Show widget" rules: the widget is hidden UNLESS at least one matches.
+    // "Hide widget" on any matched rule hides it. Action show/hide overrides
+    // still take precedence once fired.
+    const hasShowRules = !!widget.conditionalStylingEnabled && conditionsHaveShowRules(widget.conditionalStylingConfigs);
+    const condShown = matchedConditions.some(m => m.showWidget);
+    const condHidden = matchedConditions.some(m => m.hideWidget);
 
     // Show rules OWN visibility when present — they must override Start Hidden
     // (a "show while open" widget is startHidden-by-design, and OR-ing the two
     // would keep it hidden forever).
-    const baseHidden = showRules.length > 0 ? condShowHidden : (widget.startHidden ?? false);
+    const baseHidden = hasShowRules ? !condShown : (widget.startHidden ?? false);
     const effectiveHidden = actionHidden !== undefined
         ? actionHidden
-        : (visibilityOverride?.hidden ?? baseHidden);
+        : (visibilityOverride?.hidden ?? (baseHidden || condHidden));
 
     // If widget should be hidden on the live dashboard (still shown while editing)
     if (effectiveHidden && !isEditing) {

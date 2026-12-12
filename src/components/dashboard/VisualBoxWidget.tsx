@@ -12,7 +12,7 @@ import { useHomeAssistant } from '@/hooks/useHomeAssistant';
 import { useEntityStore } from '@/stores/entityStore';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { goToDashboardPage } from '@/stores/dashboardPagesStore';
-import { getNestedValueFromPath, evaluateCondition, DEFAULT_PANEL_PADDING, DEFAULT_LIFTED_PANEL_OFFSET_Y, DEFAULT_LIFTED_PANEL_OFFSET_X, DEFAULT_LIFTED_PANEL_BLUR, DEFAULT_LIFTED_PANEL_SPREAD, DEFAULT_SUNKEN_PANEL_INSET, DEFAULT_SUNKEN_PANEL_BLUR, DEFAULT_PERSPECTIVE, DEFAULT_ROTATE_X, DEFAULT_ROTATE_Y, DEFAULT_ROTATE_Z } from './widget-properties/properties-constants';
+import { DEFAULT_PANEL_PADDING, DEFAULT_LIFTED_PANEL_OFFSET_Y, DEFAULT_LIFTED_PANEL_OFFSET_X, DEFAULT_LIFTED_PANEL_BLUR, DEFAULT_LIFTED_PANEL_SPREAD, DEFAULT_SUNKEN_PANEL_INSET, DEFAULT_SUNKEN_PANEL_BLUR, DEFAULT_PERSPECTIVE, DEFAULT_ROTATE_X, DEFAULT_ROTATE_Y, DEFAULT_ROTATE_Z } from './widget-properties/properties-constants';
 import type { HACallServiceMessage as HAMessage } from '@/types/home-assistant';
 import { resolveDynamicColor } from '@/lib/dynamicColor';
 
@@ -29,7 +29,8 @@ import { VisualBoxItem, calculateDynamicShadow, getShapePathData, VisualBoxItemP
 import { BackgroundEffectLayer } from './effects/BackgroundEffectLayer';
 import { SceneLightingLayer } from './effects/SceneLightingLayer';
 import { edgeFadeStyle, edgeFadeSpill } from '@/lib/edgeFade';
-import type { SceneLightingOverride } from '@/lib/sceneLighting';
+import { effectiveSceneConfig, type SceneLightingOverride } from '@/lib/sceneLighting';
+import { useConditionOverrides } from '@/hooks/useConditionOverrides';
 
 
 export const VisualBoxWidget: React.FC<VisualBoxWidgetPropertiesProps> = ({
@@ -52,6 +53,7 @@ export const VisualBoxWidget: React.FC<VisualBoxWidgetPropertiesProps> = ({
     return connId ? entitiesByConnection.get(connId) || {} : {};
   }, [widget.haConnectionId, activeConnectionDetails, entitiesByConnection]);
 
+  const conditionOverrides = useConditionOverrides(widget);
   const computedStyles = useMemo(() => {
     const defaults = {
       shouldHide: false,
@@ -84,56 +86,43 @@ export const VisualBoxWidget: React.FC<VisualBoxWidgetPropertiesProps> = ({
 
     let computedResult = { ...defaults };
 
-    if (widget.conditionalStylingEnabled && widget.conditionalStylingConfigs?.length) {
-      const connId = widget.haConnectionId || activeConnectionDetails?.id;
-      const entities = connId ? entitiesByConnection.get(connId) || {} : {};
+    // Every matching rule applies, later ones win per key (shared engine).
+    for (const condition of conditionOverrides) {
+      computedResult = {
+        shouldHide: computedResult.shouldHide || !!condition.hideWidget,
+        backgroundColor: condition.backgroundColor || computedResult.backgroundColor,
+        opacity: condition.opacity ?? computedResult.opacity,
+        borderColor: condition.borderColor || computedResult.borderColor,
+        borderWidth: condition.borderWidth ?? computedResult.borderWidth,
+        borderRadiusTopLeft: condition.borderRadiusTopLeft ?? computedResult.borderRadiusTopLeft,
+        borderRadiusTopRight: condition.borderRadiusTopRight ?? computedResult.borderRadiusTopRight,
+        borderRadiusBottomRight: condition.borderRadiusBottomRight ?? computedResult.borderRadiusBottomRight,
+        borderRadiusBottomLeft: condition.borderRadiusBottomLeft ?? computedResult.borderRadiusBottomLeft,
+        x: condition.x ?? computedResult.x,
+        y: condition.y ?? computedResult.y,
+        width: condition.width ?? computedResult.width,
+        height: condition.height ?? computedResult.height,
+        rotation: condition.rotation ?? computedResult.rotation,
+        flipHorizontal: condition.flipHorizontal ?? computedResult.flipHorizontal,
+        flipVertical: condition.flipVertical ?? computedResult.flipVertical,
+        perspective: computedResult.perspective,
+        rotateX: computedResult.rotateX,
+        rotateY: computedResult.rotateY,
+        rotateZ: computedResult.rotateZ,
+        disableSpecialEffects: computedResult.disableSpecialEffects || !!condition.disableSpecialEffects,
+        // Condition can set an effect, or force it off ({type:'none'}).
+        boxBackgroundEffect: condition.overrideBoxBackgroundEffect ?? computedResult.boxBackgroundEffect,
+        sceneLightingOverride: condition.overrideSceneLighting ?? computedResult.sceneLightingOverride,
+        animationType: condition.animationType ?? computedResult.animationType,
+        animationDuration: condition.animationDuration ?? computedResult.animationDuration,
+        animationRotationSpeed: condition.animationRotationSpeed ?? computedResult.animationRotationSpeed,
+      };
 
-      // Apply EVERY matching condition (not just the first) so different
-      // conditions can stack; later matching conditions win for shared keys.
-      for (const condition of widget.conditionalStylingConfigs) {
-        if (condition.entityId) {
-          const monitoredEntity = entities[condition.entityId];
-          if (monitoredEntity) {
-            const actualValue = getNestedValueFromPath(monitoredEntity, condition.attributePath || 'state');
-            const conditionMet = evaluateCondition(actualValue, condition.operator, condition.value);
-
-            if (conditionMet) {
-              computedResult = {
-                shouldHide: computedResult.shouldHide || !!condition.hideWidget,
-                backgroundColor: condition.backgroundColor || computedResult.backgroundColor,
-                opacity: condition.opacity ?? computedResult.opacity,
-                borderColor: condition.borderColor || computedResult.borderColor,
-                borderWidth: condition.borderWidth ?? computedResult.borderWidth,
-                borderRadiusTopLeft: condition.borderRadiusTopLeft ?? computedResult.borderRadiusTopLeft,
-                borderRadiusTopRight: condition.borderRadiusTopRight ?? computedResult.borderRadiusTopRight,
-                borderRadiusBottomRight: condition.borderRadiusBottomRight ?? computedResult.borderRadiusBottomRight,
-                borderRadiusBottomLeft: condition.borderRadiusBottomLeft ?? computedResult.borderRadiusBottomLeft,
-                x: condition.x ?? computedResult.x,
-                y: condition.y ?? computedResult.y,
-                width: condition.width ?? computedResult.width,
-                height: condition.height ?? computedResult.height,
-                rotation: condition.rotation ?? computedResult.rotation,
-                flipHorizontal: condition.flipHorizontal ?? computedResult.flipHorizontal,
-                flipVertical: condition.flipVertical ?? computedResult.flipVertical,
-                perspective: computedResult.perspective,
-                rotateX: computedResult.rotateX,
-                rotateY: computedResult.rotateY,
-                rotateZ: computedResult.rotateZ,
-                disableSpecialEffects: computedResult.disableSpecialEffects || !!condition.disableSpecialEffects,
-                // Condition can set an effect, or force it off ({type:'none'}).
-                boxBackgroundEffect: condition.overrideBoxBackgroundEffect ?? computedResult.boxBackgroundEffect,
-                sceneLightingOverride: condition.overrideSceneLighting ?? computedResult.sceneLightingOverride,
-                animationType: condition.animationType ?? computedResult.animationType,
-                animationDuration: condition.animationDuration ?? computedResult.animationDuration,
-                animationRotationSpeed: condition.animationRotationSpeed ?? computedResult.animationRotationSpeed,
-              };
-            }
-          }
-        }
-      }
     }
     return computedResult;
-  }, [widget, entitiesByConnection, activeConnectionDetails]);
+  }, [conditionOverrides, widget]);
+  // Lighting is on when the box's own is, or a matched condition turns it on.
+  const sceneOn = !!effectiveSceneConfig(widget.sceneLighting, computedStyles.sceneLightingOverride)?.enabled;
 
   const handleClick = useCallback(() => {
     if (isEditing || !widget.visualBoxActions || widget.visualBoxActions.length === 0) return;
@@ -215,7 +204,7 @@ export const VisualBoxWidget: React.FC<VisualBoxWidgetPropertiesProps> = ({
         opacity: opacity ?? 1,
         // Scene lighting blends with multiply/screen: isolate so the tint
         // affects only this box, not whatever lies beneath it on the canvas.
-        isolation: widget.sceneLighting?.enabled ? 'isolate' as const : undefined,
+        isolation: sceneOn ? 'isolate' as const : undefined,
         // Glass effect: apply backdrop-filter at this level so it can see
         // through to sibling widgets on the canvas
         ...(needsBackdropFilter ? {
@@ -289,7 +278,7 @@ export const VisualBoxWidget: React.FC<VisualBoxWidgetPropertiesProps> = ({
         className={(!isEditing && widget.visualBoxActions && widget.visualBoxActions.length > 0) ? "cursor-pointer" : ""}
       />
 
-      {widget.sceneLighting?.enabled && !computedStyles.disableSpecialEffects && (
+      {sceneOn && !computedStyles.disableSpecialEffects && (
         <SceneLightingLayer
           config={widget.sceneLighting}
           entities={bindingEntities}

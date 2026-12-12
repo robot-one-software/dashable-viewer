@@ -14,12 +14,13 @@ import { useEntityStore } from '@/stores/entityStore';
 import { useMediaPairsStore } from '@/stores/mediaPairsStore';
 import { resolveMediaRef } from '@/lib/mediaDevicePairs';
 import { useHomeAssistant } from '@/hooks/useHomeAssistant';
-import { getNestedValueFromPath, evaluateCondition, DEFAULT_IMAGE_OPACITY, DEFAULT_IMAGE_SCALE, DEFAULT_ANIMATION_TYPE, DEFAULT_ANIMATION_DURATION, DEFAULT_ROTATION_SPEED } from './widget-properties/properties-constants';
+import { getNestedValueFromPath, DEFAULT_IMAGE_OPACITY, DEFAULT_IMAGE_SCALE, DEFAULT_ANIMATION_TYPE, DEFAULT_ANIMATION_DURATION, DEFAULT_ROTATION_SPEED } from './widget-properties/properties-constants';
 import { useProcessedImage, type ImageProcessSettings } from '@/lib/chromaKey';
 import { getHttpBaseUrl, getImageUrlFromAttribute, isSameLivePicture, withLiveFrame } from '@/lib/haImageUrl';
 import { useSceneLook } from './effects/SceneLightingLayer';
 import { useTweenedLook, sceneFilterId, SceneLightingFilterDefs } from './effects/SceneLightingFilter';
-import { SCENE_LIGHTING_DEFAULTS, type SceneLightingOverride } from '@/lib/sceneLighting';
+import { sceneTransitionMs, type SceneLightingOverride } from '@/lib/sceneLighting';
+import { useConditionOverrides } from '@/hooks/useConditionOverrides';
 
 
 interface ImageWidgetProps {
@@ -90,6 +91,7 @@ export const ImageWidget: React.FC<ImageWidgetProps> = ({
     return getHttpBaseUrl(primaryHaBaseUrlProp || activeConnectionDetails?.url);
   }, [widget.haConnectionId, definedHaConfigs, primaryHaBaseUrlProp, activeConnectionDetails]);
 
+  const conditionOverrides = useConditionOverrides(widget, effectiveEntities);
   const { finalImageUrl, computedStyles, transitionDuration, transitionType } = useMemo(() => {
     const defaults = {
       shouldHide: false,
@@ -146,54 +148,42 @@ export const ImageWidget: React.FC<ImageWidgetProps> = ({
 
     let computedResult = { ...defaults, sceneLightingOverride: undefined as SceneLightingOverride | undefined };
 
-    if (widget.conditionalStylingEnabled && widget.conditionalStylingConfigs?.length) {
-      // Apply EVERY matching condition (not just the first) so different
-      // conditions can stack; later matching conditions win for shared keys.
-      for (const condition of widget.conditionalStylingConfigs) {
-        if (condition.entityId) {
-          const monitoredEntity = effectiveEntities[condition.entityId];
-          if (monitoredEntity) {
-            const actualValue = getNestedValueFromPath(monitoredEntity, condition.attributePath || 'state');
-            const conditionMet = evaluateCondition(actualValue, condition.operator, condition.value);
-
-            if (conditionMet) {
-              if (condition.overrideImageUrlOrAttribute) {
-                if (condition.overrideImageSourceType === 'entity') {
-                  const sourceEntity = effectiveEntities[condition.entityId];
-                  const sourceAttrValue = sourceEntity ? getNestedValueFromPath(sourceEntity, condition.overrideImageUrlOrAttribute) : null;
-                  appliedImageUrl = getImageUrlFromAttribute(sourceAttrValue, effectiveHttpHaBaseUrl);
-                } else {
-                  // Normalize like the primary static-URL source: accept full
-                  // http(s) URLs, HA-relative "/…" paths, and bare "domain/path".
-                  const raw = condition.overrideImageUrlOrAttribute.trim();
-                  appliedImageUrl = getImageUrlFromAttribute(raw, effectiveHttpHaBaseUrl)
-                    ?? (!raw.startsWith('/') && raw.includes('.') ? `https://${raw}` : raw);
-                }
-                appliedTransitionType = condition.overrideImageTransitionType || 'fade';
-                appliedTransitionDuration = condition.overrideImageTransitionDuration ?? 500;
-              }
-
-              computedResult = {
-                shouldHide: computedResult.shouldHide || !!condition.hideWidget,
-                backgroundColor: condition.backgroundColor || computedResult.backgroundColor,
-                rotation: condition.rotation ?? computedResult.rotation,
-                imageOpacity: condition.imageOpacity ?? computedResult.imageOpacity,
-                imageScale: condition.imageScale ?? computedResult.imageScale,
-                animationType: condition.animationType || computedResult.animationType,
-                animationDuration: condition.animationDuration ?? computedResult.animationDuration,
-                animationRotationSpeed: condition.animationRotationSpeed ?? computedResult.animationRotationSpeed,
-                borderRadiusTopLeft: condition.borderRadiusTopLeft ?? computedResult.borderRadiusTopLeft,
-                borderRadiusTopRight: condition.borderRadiusTopRight ?? computedResult.borderRadiusTopRight,
-                borderRadiusBottomRight: condition.borderRadiusBottomRight ?? computedResult.borderRadiusBottomRight,
-                borderRadiusBottomLeft: condition.borderRadiusBottomLeft ?? computedResult.borderRadiusBottomLeft,
-                flipHorizontal: condition.flipHorizontal ?? computedResult.flipHorizontal,
-                flipVertical: condition.flipVertical ?? computedResult.flipVertical,
-                sceneLightingOverride: condition.overrideSceneLighting ?? computedResult.sceneLightingOverride,
-              };
-            }
-          }
+    // Every matching rule applies, later ones win per key (shared engine).
+    for (const condition of conditionOverrides) {
+      if (condition.overrideImageUrlOrAttribute) {
+        if (condition.overrideImageSourceType === 'entity') {
+          const sourceEntity = condition.entityId ? effectiveEntities[condition.entityId] : undefined;
+          const sourceAttrValue = sourceEntity ? getNestedValueFromPath(sourceEntity, condition.overrideImageUrlOrAttribute) : null;
+          appliedImageUrl = getImageUrlFromAttribute(sourceAttrValue, effectiveHttpHaBaseUrl);
+        } else {
+          // Normalize like the primary static-URL source: accept full
+          // http(s) URLs, HA-relative "/…" paths, and bare "domain/path".
+          const raw = condition.overrideImageUrlOrAttribute.trim();
+          appliedImageUrl = getImageUrlFromAttribute(raw, effectiveHttpHaBaseUrl)
+            ?? (!raw.startsWith('/') && raw.includes('.') ? `https://${raw}` : raw);
         }
+        appliedTransitionType = condition.overrideImageTransitionType || 'fade';
+        appliedTransitionDuration = condition.overrideImageTransitionDuration ?? 500;
       }
+
+      computedResult = {
+        shouldHide: computedResult.shouldHide || !!condition.hideWidget,
+        backgroundColor: condition.backgroundColor || computedResult.backgroundColor,
+        rotation: condition.rotation ?? computedResult.rotation,
+        imageOpacity: condition.imageOpacity ?? computedResult.imageOpacity,
+        imageScale: condition.imageScale ?? computedResult.imageScale,
+        animationType: condition.animationType || computedResult.animationType,
+        animationDuration: condition.animationDuration ?? computedResult.animationDuration,
+        animationRotationSpeed: condition.animationRotationSpeed ?? computedResult.animationRotationSpeed,
+        borderRadiusTopLeft: condition.borderRadiusTopLeft ?? computedResult.borderRadiusTopLeft,
+        borderRadiusTopRight: condition.borderRadiusTopRight ?? computedResult.borderRadiusTopRight,
+        borderRadiusBottomRight: condition.borderRadiusBottomRight ?? computedResult.borderRadiusBottomRight,
+        borderRadiusBottomLeft: condition.borderRadiusBottomLeft ?? computedResult.borderRadiusBottomLeft,
+        flipHorizontal: condition.flipHorizontal ?? computedResult.flipHorizontal,
+        flipVertical: condition.flipVertical ?? computedResult.flipVertical,
+        sceneLightingOverride: condition.overrideSceneLighting ?? computedResult.sceneLightingOverride,
+      };
+
     }
     return {
       finalImageUrl: appliedImageUrl,
@@ -201,7 +191,7 @@ export const ImageWidget: React.FC<ImageWidgetProps> = ({
       transitionDuration: appliedTransitionDuration,
       computedStyles: computedResult,
     };
-  }, [widget, effectiveEntities, effectiveHttpHaBaseUrl, mediaPairs]);
+  }, [conditionOverrides, widget, effectiveEntities, effectiveHttpHaBaseUrl, mediaPairs]);
 
   // One-time canvas processing (edge crop, then chroma-key background
   // removal); undefined while processing so we hold the previous frame instead
@@ -343,7 +333,7 @@ export const ImageWidget: React.FC<ImageWidgetProps> = ({
   // SceneLightingFilter for why not a masked overlay).
   const sceneLook = useTweenedLook(
     useSceneLook(widget.sceneLighting, effectiveEntities, isEditing, computedStyles.sceneLightingOverride),
-    Math.max(0, widget.sceneLighting?.transitionMs ?? SCENE_LIGHTING_DEFAULTS.transitionMs),
+    sceneTransitionMs(widget.sceneLighting, computedStyles.sceneLightingOverride),
   );
   const sceneFilter = sceneLook ? sceneFilterId(widget.id) : null;
 
@@ -463,6 +453,9 @@ export const ImageWidget: React.FC<ImageWidgetProps> = ({
         height: widgetContainerStyles.height,
         minHeight: widgetContainerStyles.minHeight,
         transform: widgetContainerStyles.transform,
+        // Whole-widget opacity (conditional "Appearance" override; images
+        // otherwise fade via imageOpacity).
+        opacity: widget.opacity,
         // Removed bg and radius
       }}
     >

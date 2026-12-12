@@ -7,10 +7,9 @@ import { cn } from '@/lib/utils';
 import { GripVertical } from 'lucide-react';
 import { hexToRgba } from '@/lib/utils';
 import { useHomeAssistant } from '@/hooks/useHomeAssistant';
-import { useEntityStore } from '@/stores/entityStore';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { goToDashboardPage } from '@/stores/dashboardPagesStore';
-import { getNestedValueFromPath, evaluateCondition } from './widget-properties/properties-constants';
+import { useConditionOverrides } from '@/hooks/useConditionOverrides';
 
 interface VectorDrawingWidgetProps {
   widget: WidgetConfig;
@@ -68,9 +67,8 @@ export const VectorDrawingWidget: React.FC<VectorDrawingWidgetProps> = ({
 }) => {
   const { dashboardConfig, updateWidget } = useDashboardStore();
   const [toggledWidgetOriginalStates, setToggledWidgetOriginalStates] = useState<Record<string, { x: number; y: number; width: number; height: number; }>>({});
-  const { entitiesByConnection } = useEntityStore();
-  const { activeConnectionDetails } = useHomeAssistant();
 
+  const conditionOverrides = useConditionOverrides(widget);
   const computedStyles = useMemo(() => {
     const defaults = {
       shouldHide: false,
@@ -81,33 +79,18 @@ export const VectorDrawingWidget: React.FC<VectorDrawingWidgetProps> = ({
 
     let computedResult = { ...defaults };
 
-    if (widget.conditionalStylingEnabled && widget.conditionalStylingConfigs?.length) {
-      const connId = widget.haConnectionId || activeConnectionDetails?.id;
-      const entities = connId ? entitiesByConnection.get(connId) || {} : {};
+    // Every matching rule applies, later ones win per key (shared engine).
+    for (const condition of conditionOverrides) {
+      computedResult = {
+        shouldHide: computedResult.shouldHide || !!condition.hideWidget,
+        fillColor: condition.backgroundColor || computedResult.fillColor, // Map backgroundColor to fill
+        strokeColor: condition.borderColor || computedResult.strokeColor, // Map borderColor to stroke
+        strokeWidth: condition.borderWidth ?? computedResult.strokeWidth, // Map borderWidth to strokeWidth
+      };
 
-      // Apply EVERY matching condition (not just the first) so different
-      // conditions can stack; later matching conditions win for shared keys.
-      for (const condition of widget.conditionalStylingConfigs) {
-        if (condition.entityId) {
-          const monitoredEntity = entities[condition.entityId];
-          if (monitoredEntity) {
-            const actualValue = getNestedValueFromPath(monitoredEntity, condition.attributePath || 'state');
-            const conditionMet = evaluateCondition(actualValue, condition.operator, condition.value);
-
-            if (conditionMet) {
-              computedResult = {
-                shouldHide: computedResult.shouldHide || !!condition.hideWidget,
-                fillColor: condition.backgroundColor || computedResult.fillColor, // Map backgroundColor to fill
-                strokeColor: condition.borderColor || computedResult.strokeColor, // Map borderColor to stroke
-                strokeWidth: condition.borderWidth ?? computedResult.strokeWidth, // Map borderWidth to strokeWidth
-              };
-            }
-          }
-        }
-      }
     }
     return computedResult;
-  }, [widget, entitiesByConnection, activeConnectionDetails]);
+  }, [conditionOverrides, widget]);
 
   const handleClick = useCallback(async () => {
     if (isEditing || !widget.visualBoxActions || widget.visualBoxActions.length === 0) return;

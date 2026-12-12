@@ -14,11 +14,11 @@ import { resolveWidgetNumber, timeValueTick, timeValueUnitLabel, isLiveTimeMode 
 import { useNow } from '@/hooks/useNow';
 import {
   getNestedValueFromPath,
-  evaluateCondition,
   DEFAULT_ANIMATION_TYPE,
   DEFAULT_ANIMATION_DURATION,
   DEFAULT_ROTATION_SPEED,
 } from './widget-properties/properties-constants';
+import { useConditionOverrides } from '@/hooks/useConditionOverrides';
 
 interface LinearGaugeWidgetProps {
   widget: WidgetConfig;
@@ -40,6 +40,8 @@ export const LinearGaugeWidget: React.FC<LinearGaugeWidgetProps> = ({
     return primaryConnectionEntities || {};
   }, [widget.haConnectionId, activeConnectionDetails, entitiesByConnection, primaryConnectionEntities]);
 
+  const conditionOverrides = useConditionOverrides(widget, effectiveEntities);
+
   // Standard conditional-styling pass (hide / background / position & size /
   // opacity / rotation), matching the other normalized widgets.
   const computedStyles = useMemo(() => {
@@ -53,30 +55,24 @@ export const LinearGaugeWidget: React.FC<LinearGaugeWidgetProps> = ({
       animationDuration: widget.animationDuration ?? DEFAULT_ANIMATION_DURATION,
       animationRotationSpeed: widget.animationRotationSpeed ?? DEFAULT_ROTATION_SPEED,
     };
-    if (widget.conditionalStylingEnabled && widget.conditionalStylingConfigs?.length) {
-      for (const condition of widget.conditionalStylingConfigs) {
-        if (!condition.entityId) continue;
-        const monitored = effectiveEntities[condition.entityId];
-        if (!monitored) continue;
-        const actual = getNestedValueFromPath(monitored, condition.attributePath || 'state');
-        if (!evaluateCondition(actual, condition.operator, condition.value)) continue;
-        result = {
-          shouldHide: result.shouldHide || !!condition.hideWidget,
-          backgroundColor: condition.backgroundColor || result.backgroundColor,
-          opacity: condition.opacity ?? result.opacity,
-          rotation: condition.rotation ?? result.rotation,
-          x: condition.x ?? result.x,
-          y: condition.y ?? result.y,
-          width: condition.width ?? result.width,
-          height: condition.height ?? result.height,
-          animationType: condition.animationType || result.animationType,
-          animationDuration: condition.animationDuration ?? result.animationDuration,
-          animationRotationSpeed: condition.animationRotationSpeed ?? result.animationRotationSpeed,
-        };
-      }
+    // Every matching rule applies, later ones win per key (shared engine).
+    for (const condition of conditionOverrides) {
+      result = {
+        shouldHide: result.shouldHide || !!condition.hideWidget,
+        backgroundColor: condition.backgroundColor || result.backgroundColor,
+        opacity: condition.opacity ?? result.opacity,
+        rotation: condition.rotation ?? result.rotation,
+        x: condition.x ?? result.x,
+        y: condition.y ?? result.y,
+        width: condition.width ?? result.width,
+        height: condition.height ?? result.height,
+        animationType: condition.animationType || result.animationType,
+        animationDuration: condition.animationDuration ?? result.animationDuration,
+        animationRotationSpeed: condition.animationRotationSpeed ?? result.animationRotationSpeed,
+      };
     }
     return result;
-  }, [widget, effectiveEntities]);
+  }, [widget, conditionOverrides]);
 
   // --- Config with defaults ---
   const entity = widget.entityId ? effectiveEntities[widget.entityId] : null;

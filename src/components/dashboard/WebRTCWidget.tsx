@@ -8,10 +8,11 @@ import { cn } from '@/lib/utils';
 import { GripVertical, VideoOff, AlertTriangle, Loader2 } from 'lucide-react';
 import { useHomeAssistant } from '@/hooks/useHomeAssistant';
 import { useEntityStore } from '@/stores/entityStore';
-import { getNestedValueFromPath, evaluateCondition, DEFAULT_IMAGE_SCALE, DEFAULT_ANIMATION_TYPE, DEFAULT_ANIMATION_DURATION, DEFAULT_ROTATION_SPEED } from './widget-properties/properties-constants';
+import { DEFAULT_IMAGE_SCALE, DEFAULT_ANIMATION_TYPE, DEFAULT_ANIMATION_DURATION, DEFAULT_ROTATION_SPEED } from './widget-properties/properties-constants';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { goToDashboardPage } from '@/stores/dashboardPagesStore';
 import { acquireWebRTCSession, type WebRTCSessionHandle, type WebRTCSessionState } from '@/lib/webrtcSession';
+import { useConditionOverrides } from '@/hooks/useConditionOverrides';
 
 interface WebRTCWidgetProps {
   widget: WidgetConfig;
@@ -55,6 +56,7 @@ export const WebRTCWidget: React.FC<WebRTCWidgetProps> = ({
     return connId ? entitiesByConnection.get(connId) || {} : {};
   }, [widget.haConnectionId, activeConnectionDetails, entitiesByConnection]);
 
+  const conditionOverrides = useConditionOverrides(widget, effectiveEntities);
   const computedStyles = useMemo(() => {
     const defaults = {
       shouldHide: false,
@@ -83,48 +85,36 @@ export const WebRTCWidget: React.FC<WebRTCWidgetProps> = ({
 
     let computedResult = { ...defaults };
 
-    if (widget.conditionalStylingEnabled && widget.conditionalStylingConfigs?.length) {
-      // Apply EVERY matching condition (not just the first) so different
-      // conditions can stack; later matching conditions win for shared keys.
-      for (const condition of widget.conditionalStylingConfigs) {
-        if (condition.entityId) {
-          const monitoredEntity = effectiveEntities[condition.entityId];
-          if (monitoredEntity) {
-            const actualValue = getNestedValueFromPath(monitoredEntity, condition.attributePath || 'state');
-            const conditionMet = evaluateCondition(actualValue, condition.operator, condition.value);
+    // Every matching rule applies, later ones win per key (shared engine).
+    for (const condition of conditionOverrides) {
+      computedResult = {
+        shouldHide: computedResult.shouldHide || !!condition.hideWidget,
+        backgroundColor: condition.backgroundColor || computedResult.backgroundColor,
+        rotation: condition.rotation ?? computedResult.rotation,
+        imageScale: condition.imageScale ?? computedResult.imageScale,
+        videoFit: computedResult.videoFit,
+        borderRadiusTopLeft: condition.borderRadiusTopLeft ?? computedResult.borderRadiusTopLeft,
+        borderRadiusTopRight: condition.borderRadiusTopRight ?? computedResult.borderRadiusTopRight,
+        borderRadiusBottomRight: condition.borderRadiusBottomRight ?? computedResult.borderRadiusBottomRight,
+        borderRadiusBottomLeft: condition.borderRadiusBottomLeft ?? computedResult.borderRadiusBottomLeft,
+        imageBorderRadiusTopLeft: computedResult.imageBorderRadiusTopLeft,
+        imageBorderRadiusTopRight: computedResult.imageBorderRadiusTopRight,
+        imageBorderRadiusBottomRight: computedResult.imageBorderRadiusBottomRight,
+        imageBorderRadiusBottomLeft: computedResult.imageBorderRadiusBottomLeft,
+        animationType: condition.animationType || computedResult.animationType,
+        animationDuration: condition.animationDuration ?? computedResult.animationDuration,
+        animationRotationSpeed: condition.animationRotationSpeed ?? computedResult.animationRotationSpeed,
+        x: condition.x ?? computedResult.x,
+        y: condition.y ?? computedResult.y,
+        width: condition.width ?? computedResult.width,
+        height: condition.height ?? computedResult.height,
+        flipHorizontal: condition.flipHorizontal ?? computedResult.flipHorizontal,
+        flipVertical: condition.flipVertical ?? computedResult.flipVertical,
+      };
 
-            if (conditionMet) {
-              computedResult = {
-                shouldHide: computedResult.shouldHide || !!condition.hideWidget,
-                backgroundColor: condition.backgroundColor || computedResult.backgroundColor,
-                rotation: condition.rotation ?? computedResult.rotation,
-                imageScale: condition.imageScale ?? computedResult.imageScale,
-                videoFit: computedResult.videoFit,
-                borderRadiusTopLeft: condition.borderRadiusTopLeft ?? computedResult.borderRadiusTopLeft,
-                borderRadiusTopRight: condition.borderRadiusTopRight ?? computedResult.borderRadiusTopRight,
-                borderRadiusBottomRight: condition.borderRadiusBottomRight ?? computedResult.borderRadiusBottomRight,
-                borderRadiusBottomLeft: condition.borderRadiusBottomLeft ?? computedResult.borderRadiusBottomLeft,
-                imageBorderRadiusTopLeft: computedResult.imageBorderRadiusTopLeft,
-                imageBorderRadiusTopRight: computedResult.imageBorderRadiusTopRight,
-                imageBorderRadiusBottomRight: computedResult.imageBorderRadiusBottomRight,
-                imageBorderRadiusBottomLeft: computedResult.imageBorderRadiusBottomLeft,
-                animationType: condition.animationType || computedResult.animationType,
-                animationDuration: condition.animationDuration ?? computedResult.animationDuration,
-                animationRotationSpeed: condition.animationRotationSpeed ?? computedResult.animationRotationSpeed,
-                x: condition.x ?? computedResult.x,
-                y: condition.y ?? computedResult.y,
-                width: condition.width ?? computedResult.width,
-                height: condition.height ?? computedResult.height,
-                flipHorizontal: condition.flipHorizontal ?? computedResult.flipHorizontal,
-                flipVertical: condition.flipVertical ?? computedResult.flipVertical,
-              };
-            }
-          }
-        }
-      }
     }
     return computedResult;
-  }, [widget, effectiveEntities]);
+  }, [conditionOverrides, widget]);
 
 
   const entity = widget.entityId ? effectiveEntities[widget.entityId] : null;

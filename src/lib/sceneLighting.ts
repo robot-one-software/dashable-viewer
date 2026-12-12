@@ -69,11 +69,35 @@ export interface SceneLightingConfig {
   previewElevation?: number | null;
 }
 
-/** A conditional-styling override for a Visual Box's lighting. */
+/**
+ * A conditional-styling override for a Visual Box's or Image's lighting. Every
+ * mode but 'off' turns the lighting on while the condition matches, even when
+ * the widget's own lighting is off: 'fixed' and 'preset' adjust the widget's
+ * settings (or the defaults), 'config' replaces them wholesale.
+ */
 export type SceneLightingOverride =
   | { mode: 'off' }
   | { mode: 'fixed'; elevation: number }
-  | { mode: 'preset'; preset: SceneLightingPreset };
+  | { mode: 'preset'; preset: SceneLightingPreset }
+  | { mode: 'config'; config: SceneLightingConfig };
+
+/**
+ * The config an override leaves to render: null for 'off', the override's own
+ * config for 'config', the base with the sun fixed or the palette swapped (and
+ * lighting on) for 'fixed' / 'preset', else the base itself.
+ */
+export function effectiveSceneConfig(cfg: SceneLightingConfig | null | undefined, override?: SceneLightingOverride): SceneLightingConfig | null {
+  if (!override) return cfg ?? null;
+  if (override.mode === 'off') return null;
+  if (override.mode === 'config') return { ...override.config, enabled: true };
+  const base: SceneLightingConfig = cfg ?? { enabled: false, source: SCENE_LIGHTING_DEFAULTS.source, preset: SCENE_LIGHTING_DEFAULTS.preset };
+  if (override.mode === 'preset') return { ...base, enabled: true, preset: override.preset };
+  return { ...base, enabled: true, source: 'fixed', fixedElevation: override.elevation };
+}
+
+/** The fade to use between looks: the effective config's, else the base's, else the default. */
+export const sceneTransitionMs = (cfg: SceneLightingConfig | null | undefined, override?: SceneLightingOverride): number =>
+  Math.max(0, (effectiveSceneConfig(cfg, override) ?? cfg)?.transitionMs ?? SCENE_LIGHTING_DEFAULTS.transitionMs);
 
 export const SCENE_LIGHTING_DEFAULTS = {
   source: 'time' as SceneLightingSource,
@@ -417,7 +441,7 @@ export interface ResolveSceneOptions {
   now?: Date;
   isEditing?: boolean;
   override?: SceneLightingOverride;
-  /** The lights of sceneLightIds(cfg), combined (combineLights), already read by the caller. */
+  /** The lights of sceneLightIds(effectiveSceneConfig(cfg, override)), combined (combineLights), already read by the caller. */
   light?: LightReading;
 }
 
@@ -437,23 +461,20 @@ const readPath = (entity: SceneEntityLike | undefined, path: string | undefined)
 
 /** The look to render now, or null for no lighting. */
 export function resolveSceneLook(
-  cfg: SceneLightingConfig | null | undefined,
+  base: SceneLightingConfig | null | undefined,
   entities: Record<string, SceneEntityLike> | undefined,
   opts: ResolveSceneOptions = {},
 ): SceneLook | null {
+  // The override may turn lighting on, swap the palette, fix the sun or replace everything.
+  const cfg = effectiveSceneConfig(base, opts.override);
   if (!cfg || !cfg.enabled) return null;
-  const override = opts.override;
-  if (override?.mode === 'off') return null;
-  const effective: SceneLightingConfig = override?.mode === 'preset' ? { ...cfg, preset: override.preset } : cfg;
+  const effective = cfg;
 
-  // Room lights lift whatever the source (or a preview / fixed override) gives.
-  const lifted = (base: SceneLook): SceneLook => opts.light && (cfg.roomLights?.length ?? 0) > 0 ? liftLook(effective, base, opts.light) : base;
+  // Room lights lift whatever the source (or a preview) gives.
+  const lifted = (look: SceneLook): SceneLook => opts.light && (cfg.roomLights?.length ?? 0) > 0 ? liftLook(effective, look, opts.light) : look;
 
   if (opts.isEditing && typeof cfg.previewElevation === 'number') {
     return lifted(sceneLightingLook(effective, solarFromElevation(cfg.previewElevation)));
-  }
-  if (override?.mode === 'fixed') {
-    return lifted(sceneLightingLook(effective, solarFromElevation(override.elevation)));
   }
 
   const source = cfg.source ?? SCENE_LIGHTING_DEFAULTS.source;

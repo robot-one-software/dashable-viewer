@@ -6,6 +6,8 @@ import React, { useMemo } from 'react';
 import type { WidgetConfig } from '@/types/dashboard';
 import type { DisplayEntity, HACallServiceMessage } from '@/types/home-assistant';
 import { cn } from '@/lib/utils';
+import { useConditionOverrides } from '@/hooks/useConditionOverrides';
+import { conditionsHaveShowRules } from '@/lib/conditions';
 // Import all known widget components
 import { LabelWidget } from './LabelWidget';
 import { EntityValueWidget } from './EntityValueWidget';
@@ -98,27 +100,14 @@ const NestedVisibilityGate: React.FC<{
     registerStartHidden(widget.id, !!widget.startHidden);
   }, [widget.id, widget.startHidden, registerStartHidden]);
 
-  const { entitiesByConnection } = useEntityStore();
-  const { activeConnectionDetails } = useHomeAssistant();
-  const showRules = (widget.conditionalStylingEnabled && widget.conditionalStylingConfigs)
-    ? widget.conditionalStylingConfigs.filter(c => c.showWidget)
-    : [];
-  let condShowHidden = false;
-  if (showRules.length > 0) {
-    const connId = widget.haConnectionId || activeConnectionDetails?.id;
-    const condEntities = (connId ? entitiesByConnection.get(connId) : undefined) || entities || {};
-    const anyMet = showRules.some(c => {
-      if (!c.entityId) return false;
-      const ent = (condEntities as Record<string, any>)[c.entityId];
-      if (!ent) return false;
-      return evaluateCondition(getNestedValueFromPath(ent, c.attributePath || 'state'), c.operator, c.value);
-    });
-    condShowHidden = !anyMet;
-  }
-  const baseHidden = showRules.length > 0 ? condShowHidden : (widget.startHidden ?? false);
+  const matched = useConditionOverrides(widget);
+  const hasShowRules = !!widget.conditionalStylingEnabled && conditionsHaveShowRules(widget.conditionalStylingConfigs);
+  const condShown = matched.some(m => m.showWidget);
+  const condHidden = matched.some(m => m.hideWidget);
+  const baseHidden = hasShowRules ? !condShown : (widget.startHidden ?? false);
   const effectiveHidden = actionHidden !== undefined
     ? actionHidden
-    : (visibilityOverride?.hidden ?? baseHidden);
+    : (visibilityOverride?.hidden ?? (baseHidden || condHidden));
   if (effectiveHidden && !isEditing) return null;
   return <>{children}</>;
 };
@@ -198,6 +187,7 @@ const GroupWidgetContainerComponent: React.FC<GroupWidgetContainerProps> = ({
   const { entitiesByConnection } = useEntityStore();
   const { activeConnectionDetails } = useHomeAssistant();
   const nestDepth = React.useContext(GroupNestDepthContext);
+  const conditionOverrides = useConditionOverrides(widget);
 
   const computedStyles = useMemo(() => {
     const defaults = {
@@ -218,42 +208,26 @@ const GroupWidgetContainerComponent: React.FC<GroupWidgetContainerProps> = ({
 
     let computedResult = { ...defaults };
 
-    if (widget.conditionalStylingEnabled && widget.conditionalStylingConfigs?.length) {
-      const connId = widget.haConnectionId || activeConnectionDetails?.id;
-      const entities = connId ? entitiesByConnection.get(connId) || {} : {};
-
-      // Apply EVERY matching condition (not just the first) so different
-      // conditions can stack; later matching conditions win for shared keys.
-      for (const condition of widget.conditionalStylingConfigs) {
-        if (condition.entityId) {
-          const monitoredEntity = entities[condition.entityId];
-          if (monitoredEntity) {
-            const actualValue = getNestedValueFromPath(monitoredEntity, condition.attributePath || 'state');
-            const conditionMet = evaluateCondition(actualValue, condition.operator, condition.value);
-
-            if (conditionMet) {
-              computedResult = {
-                shouldHide: computedResult.shouldHide || !!condition.hideWidget,
-                x: condition.x ?? computedResult.x,
-                y: condition.y ?? computedResult.y,
-                width: condition.width ?? computedResult.width,
-                height: condition.height ?? computedResult.height,
-                rotation: condition.rotation ?? computedResult.rotation,
-                opacity: condition.opacity ?? computedResult.opacity,
-                perspective: computedResult.perspective,
-                rotateX: computedResult.rotateX,
-                rotateY: computedResult.rotateY,
-                rotateZ: computedResult.rotateZ,
-                flipHorizontal: computedResult.flipHorizontal,
-                flipVertical: computedResult.flipVertical,
-              };
-            }
-          }
-        }
-      }
+    // Every matching rule applies, later ones win per key (shared engine).
+    for (const condition of conditionOverrides) {
+      computedResult = {
+        shouldHide: computedResult.shouldHide || !!condition.hideWidget,
+        x: condition.x ?? computedResult.x,
+        y: condition.y ?? computedResult.y,
+        width: condition.width ?? computedResult.width,
+        height: condition.height ?? computedResult.height,
+        rotation: condition.rotation ?? computedResult.rotation,
+        opacity: condition.opacity ?? computedResult.opacity,
+        perspective: computedResult.perspective,
+        rotateX: computedResult.rotateX,
+        rotateY: computedResult.rotateY,
+        rotateZ: computedResult.rotateZ,
+        flipHorizontal: computedResult.flipHorizontal,
+        flipVertical: computedResult.flipVertical,
+      };
     }
     return computedResult;
-  }, [widget, entitiesByConnection, activeConnectionDetails]);
+  }, [widget, conditionOverrides]);
 
   const entities = useMemo(() => {
     if (activeConnectionDetails?.id && entitiesByConnection.has(activeConnectionDetails.id)) {

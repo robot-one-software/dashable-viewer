@@ -9,16 +9,14 @@ import { GripVertical } from 'lucide-react';
 import {
   DEFAULT_LABEL_TEXT_COLOR,
   DEFAULT_VERTICAL_ALIGN,
-  getNestedValueFromPath,
-  evaluateCondition,
   DEFAULT_ANIMATION_TYPE,
   DEFAULT_ANIMATION_DURATION,
   DEFAULT_ROTATION_SPEED,
 } from './widget-properties/properties-constants';
-import { useEntityStore } from '@/stores/entityStore';
 import { useHomeAssistant } from '@/hooks/useHomeAssistant';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { OverflowText } from './shared/OverflowText';
+import { useConditionOverrides } from '@/hooks/useConditionOverrides';
 
 interface LabelWidgetProps {
   widget: WidgetConfig;
@@ -41,9 +39,8 @@ export const LabelWidget: React.FC<LabelWidgetProps> = ({
   onMouseDown,
 }) => {
   const { selectedWidgetIds } = useDashboardStore();
-  const { entitiesByConnection } = useEntityStore();
-  const { activeConnectionDetails } = useHomeAssistant();
 
+  const conditionOverrides = useConditionOverrides(widget);
   const computedStylesAndText = useMemo(() => {
     const defaults = {
       shouldHide: false,
@@ -69,49 +66,34 @@ export const LabelWidget: React.FC<LabelWidgetProps> = ({
 
     let computedResult = { ...defaults };
 
-    if (widget.conditionalStylingEnabled && widget.conditionalStylingConfigs && widget.conditionalStylingConfigs.length > 0) {
-      const connId = widget.haConnectionId || activeConnectionDetails?.id;
-      const entities = connId ? entitiesByConnection.get(connId) || {} : {};
+    // Every matching rule applies, later ones win per key (shared engine).
+    for (const condition of conditionOverrides) {
+      computedResult = {
+        ...computedResult,
+        shouldHide: computedResult.shouldHide || !!condition.hideWidget,
+        labelText: condition.labelText !== undefined ? condition.labelText : computedResult.labelText,
+        textAlign: condition.textAlign || computedResult.textAlign,
+        verticalAlign: condition.verticalAlign || computedResult.verticalAlign,
+        textColor: condition.textColor || computedResult.textColor,
+        backgroundColor: condition.backgroundColor || computedResult.backgroundColor,
+        fontSize: condition.fontSize || computedResult.fontSize,
+        fontFamily: condition.fontFamily || computedResult.fontFamily,
+        fontWeight: condition.fontWeight || computedResult.fontWeight,
+        rotation: condition.rotation || computedResult.rotation,
+        borderRadiusTopLeft: condition.borderRadiusTopLeft ?? computedResult.borderRadiusTopLeft,
+        borderRadiusTopRight: condition.borderRadiusTopRight ?? computedResult.borderRadiusTopRight,
+        borderRadiusBottomRight: condition.borderRadiusBottomRight ?? computedResult.borderRadiusBottomRight,
+        borderRadiusBottomLeft: condition.borderRadiusBottomLeft ?? computedResult.borderRadiusBottomLeft,
+        animationType: condition.animationType || computedResult.animationType,
+        animationDuration: condition.animationDuration ?? computedResult.animationDuration,
+        animationRotationSpeed: condition.animationRotationSpeed ?? computedResult.animationRotationSpeed,
+        flipHorizontal: condition.flipHorizontal ?? computedResult.flipHorizontal,
+        flipVertical: condition.flipVertical ?? computedResult.flipVertical,
+      };
 
-      // Apply EVERY matching condition (not just the first) so different
-      // conditions can stack; later matching conditions win per key.
-      for (const condition of widget.conditionalStylingConfigs) {
-        if (condition.entityId) {
-          const monitoredEntity = entities[condition.entityId];
-          if (monitoredEntity) {
-            const actualValue = getNestedValueFromPath(monitoredEntity, condition.attributePath);
-            const conditionMet = evaluateCondition(actualValue, condition.operator, condition.value);
-
-            if (conditionMet) {
-              computedResult = {
-                ...computedResult,
-                shouldHide: computedResult.shouldHide || !!condition.hideWidget,
-                labelText: condition.labelText !== undefined ? condition.labelText : computedResult.labelText,
-                textAlign: condition.textAlign || computedResult.textAlign,
-                verticalAlign: condition.verticalAlign || computedResult.verticalAlign,
-                textColor: condition.textColor || computedResult.textColor,
-                backgroundColor: condition.backgroundColor || computedResult.backgroundColor,
-                fontSize: condition.fontSize || computedResult.fontSize,
-                fontFamily: condition.fontFamily || computedResult.fontFamily,
-                fontWeight: condition.fontWeight || computedResult.fontWeight,
-                rotation: condition.rotation || computedResult.rotation,
-                borderRadiusTopLeft: condition.borderRadiusTopLeft ?? computedResult.borderRadiusTopLeft,
-                borderRadiusTopRight: condition.borderRadiusTopRight ?? computedResult.borderRadiusTopRight,
-                borderRadiusBottomRight: condition.borderRadiusBottomRight ?? computedResult.borderRadiusBottomRight,
-                borderRadiusBottomLeft: condition.borderRadiusBottomLeft ?? computedResult.borderRadiusBottomLeft,
-                animationType: condition.animationType || computedResult.animationType,
-                animationDuration: condition.animationDuration ?? computedResult.animationDuration,
-                animationRotationSpeed: condition.animationRotationSpeed ?? computedResult.animationRotationSpeed,
-                flipHorizontal: condition.flipHorizontal ?? computedResult.flipHorizontal,
-                flipVertical: condition.flipVertical ?? computedResult.flipVertical,
-              };
-            }
-          }
-        }
-      }
     }
     return computedResult;
-  }, [widget, entitiesByConnection, activeConnectionDetails]);
+  }, [conditionOverrides, widget]);
 
 
   if (computedStylesAndText.shouldHide && !isEditing) {

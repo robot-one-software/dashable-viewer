@@ -9,11 +9,12 @@ import { cn } from '@/lib/utils';
 import { GripVertical, AlertTriangle } from 'lucide-react';
 import { useEntityStore } from '@/stores/entityStore';
 import { useHomeAssistant } from '@/hooks/useHomeAssistant';
-import { DEFAULT_VERTICAL_ALIGN, getNestedValueFromPath, evaluateCondition, applyTransforms } from './widget-properties/properties-constants';
+import { DEFAULT_VERTICAL_ALIGN, getNestedValueFromPath, applyTransforms } from './widget-properties/properties-constants';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { useAudioScheduler } from '@/hooks/useAudioScheduler';
 import { useAppConfigStore } from '@/stores/appConfigStore';
 import { format } from 'date-fns';
+import { useConditionOverrides } from '@/hooks/useConditionOverrides';
 
 interface AnnounceWidgetProps {
   widget: WidgetConfig;
@@ -50,6 +51,7 @@ export const AnnounceWidget: React.FC<AnnounceWidgetProps> = ({
 
   const entity = widget.entityId ? effectiveEntities[widget.entityId] : null;
 
+  const conditionOverrides = useConditionOverrides(widget, effectiveEntities);
   const { finalDisplayValue, computedStyles } = useMemo(() => {
     const defaults = {
       textColor: widget.textColor || DEFAULT_TEXT_COLOR,
@@ -63,31 +65,19 @@ export const AnnounceWidget: React.FC<AnnounceWidgetProps> = ({
 
     let computedResult = { ...defaults };
 
-    if (widget.conditionalStylingEnabled && widget.conditionalStylingConfigs) {
-      if (entity) {
-        // Apply EVERY matching condition (not just the first) so different
-        // conditions can stack; later matching conditions win per key.
-        for (const condition of widget.conditionalStylingConfigs) {
-          if (condition.entityId) {
-            const monitoredEntity = effectiveEntities[condition.entityId];
-            if (monitoredEntity) {
-              const actualValue = getNestedValueFromPath(monitoredEntity, condition.attributePath || 'state');
-              if (evaluateCondition(actualValue, condition.operator, condition.value)) {
-                computedResult = {
-                  ...computedResult,
-                  textColor: condition.textColor ?? computedResult.textColor,
-                  backgroundColor: condition.backgroundColor ?? computedResult.backgroundColor,
-                  fontFamily: condition.fontFamily ?? computedResult.fontFamily,
-                  fontSize: condition.fontSize ?? computedResult.fontSize,
-                  fontWeight: condition.fontWeight ?? computedResult.fontWeight,
-                  textAlign: condition.textAlign ?? computedResult.textAlign,
-                  verticalAlign: condition.verticalAlign ?? computedResult.verticalAlign,
-                };
-              }
-            }
-          }
-        }
-      }
+    // Every matching rule applies, later ones win per key (shared engine).
+    for (const condition of conditionOverrides) {
+      computedResult = {
+        ...computedResult,
+        textColor: condition.textColor ?? computedResult.textColor,
+        backgroundColor: condition.backgroundColor ?? computedResult.backgroundColor,
+        fontFamily: condition.fontFamily ?? computedResult.fontFamily,
+        fontSize: condition.fontSize ?? computedResult.fontSize,
+        fontWeight: condition.fontWeight ?? computedResult.fontWeight,
+        textAlign: condition.textAlign ?? computedResult.textAlign,
+        verticalAlign: condition.verticalAlign ?? computedResult.verticalAlign,
+      };
+
     }
 
     const rawValue = getNestedValueFromPath(entity, widget.valueAttributePath || 'state');
@@ -97,7 +87,7 @@ export const AnnounceWidget: React.FC<AnnounceWidgetProps> = ({
       finalDisplayValue: transformedValue,
       computedStyles: computedResult,
     };
-  }, [widget, entity, effectiveEntities]);
+  }, [conditionOverrides, widget, entity, effectiveEntities]);
 
   // Hook for audio scheduling and announcements
   const displayValueForAudio = typeof finalDisplayValue === 'object' && finalDisplayValue !== null

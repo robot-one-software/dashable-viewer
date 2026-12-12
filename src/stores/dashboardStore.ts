@@ -5,6 +5,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { nanoid } from 'nanoid';
+import { stripOwnEntities } from '@/lib/conditions';
 import { WIDGET_TEMPLATES } from '@/components/dashboard/widget-properties/properties-constants';
 import type { DashboardConfig, WidgetConfig, SavedWidgetConfig, ConditionalNavigationConfig, ConditionalVisibilityConfig, RefreshConfig, ConditionConfig, TransformConfig } from '@/types/dashboard';
 import { db } from '@/lib/firebase';
@@ -183,6 +184,9 @@ interface DashboardState {
   unlockKiosk: (minutes: number) => void;
   /** WidgetRenderer registers each widget's startHidden default (the panel viewer doesn't populate store dashboardConfig). */
   registerWidgetStartHidden: (widgetId: string, startHidden: boolean) => void;
+  /** Client-only: the conditional-styling rule (and case) the panel is previewing, forced on while set. */
+  conditionPreview: { widgetId: string; ruleId: string; caseId?: string } | null;
+  setConditionPreview: (preview: { widgetId: string; ruleId: string; caseId?: string } | null) => void;
   updateRefreshConfig: (config: Partial<RefreshConfig>) => void;
   resetDashboardSetup: () => void;
   resizeGroupAndChildren: (groupId: string, newWidth: number, newHeight: number, baseline?: GroupResizeBaseline) => void;
@@ -333,6 +337,7 @@ export const useDashboardStore = create<DashboardState>()(
       hiddenWidgetIds: new Set<string>(),
       conditionalVisibilityOverrides: new Map<string, { hidden: boolean; opacity: number }>(),
       actionVisibilityOverrides: new Map<string, boolean>(),
+      conditionPreview: null,
       flipCommands: new Map<string, { nonce: number; backSeconds?: number; targetView?: number | 'next' | 'prev'; at: number }>(),
       countdownCommands: new Map<string, { nonce: number; seconds: number; at: number }>(),
       kioskUnlockedUntil: null,
@@ -982,11 +987,12 @@ export const useDashboardStore = create<DashboardState>()(
           const widgets = state.dashboardConfig.widgets.map(w => {
             if (!idSet.has(w.id)) return w;
             const { id: _tid, sharedGroupId: _tsg, ...rest } = template;
+            // Own-entity mode stores no entity id: each copy reads its widget's
+            // entity (and follows it if the widget is re-bound later).
             const copy: ConditionConfig = {
-              ...rest,
+              ...(useOwnEntity ? stripOwnEntities(rest) : rest),
               id: `cond-${nanoid(8)}`,
               sharedGroupId,
-              entityId: useOwnEntity ? w.entityId : template.entityId,
             };
             return {
               ...w,
@@ -1010,11 +1016,8 @@ export const useDashboardStore = create<DashboardState>()(
             if (existing) {
               const configs = (w.conditionalStylingConfigs || []).map(c => {
                 if (c.sharedGroupId !== sharedGroupId) return c;
-                return {
-                  ...c,
-                  ...rest,
-                  entityId: useOwnEntity ? w.entityId : (updates.entityId ?? c.entityId),
-                };
+                const merged = { ...c, ...rest };
+                return useOwnEntity ? stripOwnEntities(merged) : merged;
               });
               return { ...w, conditionalStylingConfigs: configs };
             }
@@ -1022,10 +1025,9 @@ export const useDashboardStore = create<DashboardState>()(
             // yet gets it added — this is how membership grows (select members,
             // add a widget to the selection, Update on all).
             const added: ConditionConfig = {
-              ...rest,
+              ...(useOwnEntity ? stripOwnEntities(rest) : rest),
               id: `cond-${nanoid(8)}`,
               sharedGroupId,
-              entityId: useOwnEntity ? w.entityId : updates.entityId,
             };
             return {
               ...w,
@@ -1470,6 +1472,11 @@ export const useDashboardStore = create<DashboardState>()(
         const next = new Map(cur);
         next.set(targetWidgetId, { nonce: (prev?.nonce ?? 0) + 1, seconds, at: Date.now() });
         set({ countdownCommands: next });
+      },
+      setConditionPreview: (preview) => {
+        const cur = get().conditionPreview;
+        if (cur === preview || (cur && preview && cur.widgetId === preview.widgetId && cur.ruleId === preview.ruleId && cur.caseId === preview.caseId)) return;
+        set({ conditionPreview: preview });
       },
       registerWidgetStartHidden: (widgetId, startHidden) => {
         const cur = get().widgetStartHidden;

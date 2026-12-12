@@ -151,15 +151,82 @@ export interface TimeTransform {
 export type TransformConfig = DateFormatTransform | CaseTransform | RoundTransform | ScaleTransform | CelsiusToFahrenheitTransform | FahrenheitToCelsiusTransform | ReplaceTransform | ConcatenateTransform | OrdinalizeTransform | PercentageTransform | TimeTransform;
 
 
-export interface ConditionConfig {
+/** Every comparison the condition engine (src/lib/conditions) understands.
+ * The first ten are the original set; between/in/within came with date support. */
+export type ConditionOperator =
+  | 'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte' | 'includes' | 'not_includes' | 'is_null' | 'is_not_null'
+  | 'between' | 'not_between' | 'in' | 'not_in' | 'within' | 'not_within';
+
+/** What `value` (and `value2`) hold. 'literal' is text or a number; 'datetime'
+ * a picker's "YYYY-MM-DDTHH:MM"; 'time' an expression relative to the clock
+ * ("now-10m", "today", "start_of_week", "end_of_month+1d"); 'entity' another
+ * entity's value (compareEntityId / compareAttributePath). */
+export type ConditionValueKind = 'literal' | 'datetime' | 'time' | 'entity';
+
+/** What a clock-sourced clause reads: the instant, the local time of day
+ * (compared as HH:MM), the lowercase weekday name, or the local date. */
+export type ConditionClockField = 'now' | 'time' | 'weekday' | 'date' | 'monthday';
+
+/** One comparison. Shared by a rule's clauses, a legacy flat rule (which IS one
+ * clause) and a case rule's source (the case supplies operator/value). */
+export interface ConditionClauseFields {
+  /** 'entity' (default) reads an entity; 'clock' reads the wall clock. */
+  source?: 'entity' | 'clock';
+  /** Undefined means the widget's own entity: that is how a condition shared
+   * across several widgets in "each widget's own entity" mode is stored. */
+  entityId?: string;
+  /** 'state', 'attributes.x', or the pseudo paths 'last_changed' / 'last_updated'. */
+  attributePath?: string;
+  clockField?: ConditionClockField;
+  /** Compare an entity's date by month and day only (birthdays, seasons). */
+  ignoreYear?: boolean;
+  operator?: ConditionOperator;
+  value?: string;
+  /** Upper bound for between / not_between. */
+  value2?: string;
+  valueKind?: ConditionValueKind;
+  compareEntityId?: string;
+  compareAttributePath?: string;
+}
+
+export interface ConditionClause extends ConditionClauseFields {
+  id: string;
+  /** Invert this clause ("… but not D"). */
+  negate?: boolean;
+}
+
+/** A branch of a case rule: its match plus the overrides applied when it is the
+ * first case to match. `isDefault` marks the "otherwise" branch. */
+export interface ConditionCase {
+  id: string;
+  label?: string;
+  operator?: ConditionOperator;
+  value?: string;
+  value2?: string;
+  valueKind?: ConditionValueKind;
+  compareEntityId?: string;
+  compareAttributePath?: string;
+  isDefault?: boolean;
+  overrides: ConditionOverrides;
+}
+
+export interface ConditionConfig extends ConditionClauseFields {
   id: string;
   /** Set when this condition was applied to several widgets at once, so the
    * shared copies can be edited/removed together across the selection. */
   sharedGroupId?: string;
-  entityId?: string;
-  attributePath?: string;
-  operator?: 'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte' | 'includes' | 'not_includes' | 'is_null' | 'is_not_null';
-  value?: string;
+  /** 'rule' (default): the clauses decide whether the overrides below apply.
+   * 'case': the source fields pick a value and the first matching case's own
+   * overrides apply (exactly one branch). */
+  kind?: 'rule' | 'case';
+  /** Optional name shown in the panel. */
+  label?: string;
+  /** How the clauses combine; default 'all'. */
+  match?: 'all' | 'any';
+  /** When present these replace the flat entityId/attributePath/operator/value
+   * clause stored on the rule itself (older dashboards). */
+  clauses?: ConditionClause[];
+  cases?: ConditionCase[];
 
   // Style overrides
   buttonText?: string; // For button widget
@@ -241,6 +308,21 @@ export interface ConditionConfig {
   lightOn?: 'on' | 'off';
 }
 
+/** The override half of a condition: what a matched rule or case applies. */
+export type ConditionOverrides = Omit<ConditionConfig,
+  | 'id' | 'sharedGroupId' | 'kind' | 'label' | 'match' | 'clauses' | 'cases'
+  | keyof ConditionClauseFields>;
+
+/** One matched rule or case as the widgets consume it: its overrides plus the
+ * rule id (and case id) that produced them. */
+export interface MatchedCondition extends ConditionOverrides {
+  id: string;
+  caseId?: string;
+  /** The entity the rule read (its source clause, or the widget's own), for
+   * overrides that mean "this condition's entity" such as the Image swap. */
+  entityId?: string;
+}
+
 export interface ConditionalNavigationRule {
   id: string;
   /** 'entity' (default) fires when the entity condition transitions to met;
@@ -249,7 +331,7 @@ export interface ConditionalNavigationRule {
   /** Per-rule trigger entity; falls back to the config-level entity (legacy). */
   entityId?: string;
   attributePath?: string;
-  operator?: 'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte' | 'includes' | 'not_includes' | 'is_null' | 'is_not_null';
+  operator?: ConditionOperator;
   value: string; // The value to compare against
   /** time trigger: "HH:MM" local time. */
   timeAt?: string;
@@ -300,7 +382,7 @@ export interface MediaDevicePair {
 
 export interface ConditionalVisibilityRule {
   id: string;
-  operator?: 'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte' | 'includes' | 'not_includes' | 'is_null' | 'is_not_null';
+  operator?: ConditionOperator;
   value: string;
   action: 'hide' | 'transparency';
   transparencyValue?: number; // 0-100, used when action is 'transparency'
@@ -377,7 +459,7 @@ export interface StageMemberRule {
   id: string;
   entityId?: string;
   attributePath?: string;
-  operator?: 'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte' | 'includes' | 'not_includes' | 'is_null' | 'is_not_null';
+  operator?: ConditionOperator;
   value?: string;
   /** 'require': member is only active while this rule matches (all require
    *  rules must pass). 'boost': adds `boost` to the member's priority while
@@ -403,7 +485,7 @@ export interface PlaceholderAction {
   id: string;
   conditionEntityId?: string;
   conditionAttributePath?: string;
-  conditionOperator?: 'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte' | 'includes' | 'not_includes' | 'is_null' | 'is_not_null';
+  conditionOperator?: ConditionOperator;
   conditionValue?: string;
   targetWidgetId?: string;
   hideWidget?: boolean;
@@ -1268,9 +1350,18 @@ export interface WidgetConfig {
   lightReflectionStrength?: number;
   /** How far below the floor the reflection fades out, as percent of the reach. */
   lightReflectionLength?: number;
+  /** Screen only: paint the lit panel itself, not only its spill. Default on. */
+  lightScreenFace?: boolean;
   lightFlicker?: import('@/lib/lightSource').LightFlicker;
   /** 0–100 */
   lightFlickerSpeed?: number;
+  /** 0–100: how strong the flicker is; 100 is the full preset. */
+  lightFlickerAmount?: number;
+  /** Scene changes: the glow cuts and drifts between the colour and lightSceneColor, like a television. */
+  lightSceneChange?: boolean;
+  lightSceneColor?: string;
+  /** 0–100 */
+  lightSceneSpeed?: number;
   /** What shows when the bound entity is off. */
   lightOffMode?: import('@/lib/lightSource').LightOffMode;
   /** `dim` mode: brightness while off, as percent of the on brightness. */
@@ -1536,7 +1627,7 @@ export interface WidgetConfig {
   tableRowConditions?: Array<{
     id: string;
     attributePath?: string;
-    operator?: 'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte' | 'includes' | 'not_includes' | 'is_null' | 'is_not_null';
+    operator?: ConditionOperator;
     value?: string;
     textColor?: string;
     backgroundColor?: string;

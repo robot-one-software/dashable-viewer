@@ -18,13 +18,14 @@ import { GripVertical } from 'lucide-react';
 import { useHomeAssistant } from '@/hooks/useHomeAssistant';
 import { useEntityStore } from '@/stores/entityStore';
 import { useDashboardStore } from '@/stores/dashboardStore';
-import { getNestedValueFromPath, evaluateCondition } from './widget-properties/properties-constants';
 import { resolveDynamicColor } from '@/lib/dynamicColor';
 import { runWidgetConfigAction } from '@/lib/widgetActions';
 import { entityIsOn, entityBrightnessPct, entityLightColor } from '@/lib/lightColor';
 import {
-  buildLightSourceStyle, defaultClipBehind, flickerClass, flickerDurationSeconds, LIGHT_SOURCE_DEFAULTS,
+  buildLightSourceStyle, defaultClipBehind, defaultLightColor, flickerClass, flickerDurationSeconds, flickerAmountVar,
+  sceneDurationSeconds, screenIsOn, LIGHT_SOURCE_DEFAULTS,
 } from '@/lib/lightSource';
+import { useConditionOverrides } from '@/hooks/useConditionOverrides';
 
 interface LightSourceWidgetProps {
   widget: WidgetConfig;
@@ -51,6 +52,7 @@ export const LightSourceWidget: React.FC<LightSourceWidgetProps> = ({
     const connId = widget.haConnectionId || activeConnectionDetails?.id;
     return connId ? entitiesByConnection.get(connId) || {} : {};
   }, [widget.haConnectionId, activeConnectionDetails, entitiesByConnection]);
+  const conditionOverrides = useConditionOverrides(widget, entities);
 
   const boundEntity = widget.entityId ? entities[widget.entityId] : undefined;
 
@@ -74,46 +76,42 @@ export const LightSourceWidget: React.FC<LightSourceWidgetProps> = ({
       animationType: widget.animationType ?? 'none',
       animationDuration: widget.animationDuration ?? 4,
       animationRotationSpeed: widget.animationRotationSpeed ?? 10,
-      lightColor: widget.lightColor || LIGHT_SOURCE_DEFAULTS.color,
+      lightColor: widget.lightColor || defaultLightColor(widget.lightType ?? LIGHT_SOURCE_DEFAULTS.type),
       lightBrightness: widget.lightBrightness ?? LIGHT_SOURCE_DEFAULTS.brightness,
       lightOn: undefined as 'on' | 'off' | undefined,
     };
 
-    if (widget.conditionalStylingEnabled && widget.conditionalStylingConfigs?.length) {
-      for (const condition of widget.conditionalStylingConfigs) {
-        if (!condition.entityId) continue;
-        const monitored = entities[condition.entityId];
-        if (!monitored) continue;
-        const actual = getNestedValueFromPath(monitored, condition.attributePath || 'state');
-        if (!evaluateCondition(actual, condition.operator, condition.value)) continue;
-        c = {
-          ...c,
-          shouldHide: c.shouldHide || !!condition.hideWidget,
-          opacity: condition.opacity ?? c.opacity,
-          x: condition.x ?? c.x,
-          y: condition.y ?? c.y,
-          width: condition.width ?? c.width,
-          height: condition.height ?? c.height,
-          rotation: condition.rotation ?? c.rotation,
-          flipHorizontal: condition.flipHorizontal ?? c.flipHorizontal,
-          flipVertical: condition.flipVertical ?? c.flipVertical,
-          animationType: condition.animationType ?? c.animationType,
-          animationDuration: condition.animationDuration ?? c.animationDuration,
-          animationRotationSpeed: condition.animationRotationSpeed ?? c.animationRotationSpeed,
-          lightColor: condition.lightColor || c.lightColor,
-          lightBrightness: condition.lightBrightness ?? c.lightBrightness,
-          lightOn: condition.lightOn ?? c.lightOn,
-        };
-      }
+    // Every matching rule applies, later ones win per key (shared engine).
+    for (const condition of conditionOverrides) {
+      c = {
+        ...c,
+        shouldHide: c.shouldHide || !!condition.hideWidget,
+        opacity: condition.opacity ?? c.opacity,
+        x: condition.x ?? c.x,
+        y: condition.y ?? c.y,
+        width: condition.width ?? c.width,
+        height: condition.height ?? c.height,
+        rotation: condition.rotation ?? c.rotation,
+        flipHorizontal: condition.flipHorizontal ?? c.flipHorizontal,
+        flipVertical: condition.flipVertical ?? c.flipVertical,
+        animationType: condition.animationType ?? c.animationType,
+        animationDuration: condition.animationDuration ?? c.animationDuration,
+        animationRotationSpeed: condition.animationRotationSpeed ?? c.animationRotationSpeed,
+        lightColor: condition.lightColor || c.lightColor,
+        lightBrightness: condition.lightBrightness ?? c.lightBrightness,
+        lightOn: condition.lightOn ?? c.lightOn,
+      };
     }
     return c;
-  }, [widget, entities]);
+  }, [widget, conditionOverrides]);
 
-  // Live state from the bound entity (a condition's lightOn wins).
-  const entityOn = boundEntity ? entityIsOn(boundEntity) : true;
+  const lightType = widget.lightType ?? LIGHT_SOURCE_DEFAULTS.type;
+  // Live state from the bound entity (a condition's lightOn wins). A screen's
+  // media player is lit while paused or idle; a lamp in those states is off.
+  const entityOn = boundEntity ? (lightType === 'screen' ? screenIsOn(boundEntity) : entityIsOn(boundEntity)) : true;
   const isOn = computed.lightOn ? computed.lightOn === 'on' : entityOn;
 
-  const baseColor = resolveDynamicColor(computed.lightColor, entities) || LIGHT_SOURCE_DEFAULTS.color;
+  const baseColor = resolveDynamicColor(computed.lightColor, entities) || defaultLightColor(lightType);
   // An entity that turns off loses its colour attributes at the same moment,
   // but the glow is still fading out: keep the last live colour so a blue
   // light fades out blue instead of flashing the fallback colour.
@@ -137,11 +135,12 @@ export const LightSourceWidget: React.FC<LightSourceWidgetProps> = ({
   }
 
   const spill = widget.lightSpill ?? LIGHT_SOURCE_DEFAULTS.spill;
-  const lightType = widget.lightType ?? LIGHT_SOURCE_DEFAULTS.type;
   const clipBehind = widget.lightClipBehind ?? defaultClipBehind(lightType);
-  const style = useMemo(() => buildLightSourceStyle({
+  // Scene changes: a second glow in the other colour crossfades over the first.
+  const sceneChange = !!widget.lightSceneChange;
+  const sceneColor = sceneChange ? (resolveDynamicColor(widget.lightSceneColor, entities) || LIGHT_SOURCE_DEFAULTS.sceneColor) : undefined;
+  const baseParams = useMemo(() => ({
     type: lightType,
-    color,
     brightness,
     beamAngle: widget.lightBeamAngle ?? LIGHT_SOURCE_DEFAULTS.beamAngle,
     focus: widget.lightFocus ?? LIGHT_SOURCE_DEFAULTS.focus,
@@ -155,13 +154,16 @@ export const LightSourceWidget: React.FC<LightSourceWidgetProps> = ({
     reflectionFloor: widget.lightReflectionFloor ?? LIGHT_SOURCE_DEFAULTS.reflectionFloor,
     reflectionStrength: widget.lightReflectionStrength ?? LIGHT_SOURCE_DEFAULTS.reflectionStrength,
     reflectionLength: widget.lightReflectionLength ?? LIGHT_SOURCE_DEFAULTS.reflectionLength,
+    screenFace: widget.lightScreenFace ?? LIGHT_SOURCE_DEFAULTS.screenFace,
     width: computed.width,
     height: computed.height,
   }), [
-    lightType, color, brightness, widget.lightBeamAngle, widget.lightFocus, widget.lightThrow,
+    lightType, brightness, widget.lightBeamAngle, widget.lightFocus, widget.lightThrow,
     widget.lightOrigin, spill, clipBehind, widget.lightCropTop, widget.lightBlend, widget.lightReflection, widget.lightReflectionFloor,
-    widget.lightReflectionStrength, widget.lightReflectionLength, computed.width, computed.height,
+    widget.lightReflectionStrength, widget.lightReflectionLength, widget.lightScreenFace, computed.width, computed.height,
   ]);
+  const style = useMemo(() => buildLightSourceStyle({ ...baseParams, color }), [baseParams, color]);
+  const sceneStyle = useMemo(() => (sceneColor ? buildLightSourceStyle({ ...baseParams, color: sceneColor }) : null), [baseParams, sceneColor]);
 
   const hasAction = !isEditing && !!widget.buttonActionType;
   const handleClick = useCallback((e: React.MouseEvent) => {
@@ -186,6 +188,7 @@ export const LightSourceWidget: React.FC<LightSourceWidgetProps> = ({
   const blend = widget.lightBlend ?? LIGHT_SOURCE_DEFAULTS.blend;
   const fadeMs = widget.lightFadeMs ?? LIGHT_SOURCE_DEFAULTS.fadeMs;
   const flicker = flickerClass(widget.lightFlicker);
+  const sceneVars = { '--ls-scene-duration': `${sceneDurationSeconds(widget.lightSceneSpeed)}s` } as React.CSSProperties;
   const showDragHandle = isEditing && !isDimmed && (!widget.groupId || !selectedWidgetIds.includes(widget.groupId));
 
   const glowStyle: React.CSSProperties = {
@@ -205,6 +208,23 @@ export const LightSourceWidget: React.FC<LightSourceWidgetProps> = ({
     glowStyle.maskImage = mask;
     glowStyle.WebkitMaskImage = mask;
   }
+  if (style.glowBackgroundSize) {
+    glowStyle.backgroundSize = style.glowBackgroundSize;
+    glowStyle.backgroundPosition = style.glowBackgroundPosition;
+    glowStyle.backgroundRepeat = 'no-repeat';
+  }
+  // The same glow in the scene colour: identical geometry, only the gradients differ.
+  const sceneGlowStyle: React.CSSProperties | null = sceneStyle
+    ? { ...glowStyle, backgroundImage: sceneStyle.glowBackground, backgroundSize: sceneStyle.glowBackgroundSize, backgroundPosition: sceneStyle.glowBackgroundPosition }
+    : null;
+  // One element per glow: the base and the scene colour crossfade in antiphase,
+  // and the reflection mirrors whichever is showing.
+  const glows = (base: React.CSSProperties, scene: React.CSSProperties | null, extra?: React.CSSProperties) => (
+    <>
+      <div aria-hidden className={scene ? 'ls-scene-a' : undefined} style={{ ...base, ...extra }} />
+      {scene && <div aria-hidden className="ls-scene-b" style={{ ...scene, ...extra }} />}
+    </>
+  );
 
   const rect = (r: { left: number; top: number; width: number; height: number }): React.CSSProperties => ({
     position: 'absolute', left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`,
@@ -256,9 +276,14 @@ export const LightSourceWidget: React.FC<LightSourceWidgetProps> = ({
       >
         <div
           className={cn('absolute inset-0', flicker)}
-          style={{ '--ls-flicker-duration': `${flickerDurationSeconds(widget.lightFlickerSpeed)}s`, pointerEvents: 'none' } as React.CSSProperties}
+          style={{
+            '--ls-flicker-duration': `${flickerDurationSeconds(widget.lightFlickerSpeed)}s`,
+            '--ls-flicker-amount': flickerAmountVar(widget.lightFlickerAmount),
+            ...sceneVars,
+            pointerEvents: 'none',
+          } as React.CSSProperties}
         >
-          <div aria-hidden style={glowStyle} />
+          {glows(glowStyle, sceneGlowStyle)}
           {style.reflection && (
             <div
               aria-hidden
@@ -271,15 +296,12 @@ export const LightSourceWidget: React.FC<LightSourceWidgetProps> = ({
                 pointerEvents: 'none',
               }}
             >
-              <div
-                style={{
-                  ...glowStyle,
-                  left: 0,
-                  top: `${style.reflection.innerTop}px`,
-                  transform: 'scaleY(-1)',
-                  transformOrigin: '0 0',
-                }}
-              />
+              {glows(glowStyle, sceneGlowStyle, {
+                left: 0,
+                top: `${style.reflection.innerTop}px`,
+                transform: 'scaleY(-1)',
+                transformOrigin: '0 0',
+              })}
             </div>
           )}
         </div>

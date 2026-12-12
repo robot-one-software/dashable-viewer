@@ -33,14 +33,12 @@ import {
   DEFAULT_RING_CLOCK_DAY_OF_MONTH_FONT_SIZE,
   DEFAULT_RING_CLOCK_DAY_OF_MONTH_FONT_WEIGHT,
   DEFAULT_RING_CLOCK_DAY_OF_MONTH_COLOR,
-  getNestedValueFromPath,
-  evaluateCondition,
   DEFAULT_ANIMATION_TYPE,
   DEFAULT_ANIMATION_DURATION,
   DEFAULT_ROTATION_SPEED,
 } from './widget-properties/properties-constants';
-import { useEntityStore } from '@/stores/entityStore';
 import { useHomeAssistant } from '@/hooks/useHomeAssistant';
+import { useConditionOverrides } from '@/hooks/useConditionOverrides';
 
 interface RingClockWidgetProps {
   widget: WidgetConfig;
@@ -56,8 +54,6 @@ export const RingClockWidget: React.FC<RingClockWidgetProps> = ({ widget, isEdit
 
   const { dashboardConfig, updateWidget: updateTargetWidget, selectedWidgetIds } = useDashboardStore();
   const [toggledWidgetOriginalStates, setToggledWidgetOriginalStates] = useState<Record<string, { x: number; y: number; width: number; height: number; }>>({});
-  const { entitiesByConnection } = useEntityStore();
-  const { activeConnectionDetails } = useHomeAssistant();
 
   useEffect(() => {
     if (isEditing) return;
@@ -65,40 +61,26 @@ export const RingClockWidget: React.FC<RingClockWidgetProps> = ({ widget, isEdit
     return () => clearInterval(timerId);
   }, [isEditing]);
 
+  const conditionOverrides = useConditionOverrides(widget);
   const { finalIsOn, shouldHide } = useMemo(() => {
     const { ringClockDefaultState, conditionalStylingEnabled, conditionalStylingConfigs } = widget;
     let isOn = ringClockDefaultState === 'on';
     let hide = false;
 
-    if (conditionalStylingEnabled && conditionalStylingConfigs) {
-      const connId = widget.haConnectionId || activeConnectionDetails?.id;
-      const entities = connId ? entitiesByConnection.get(connId) || {} : {};
-
-      // Apply EVERY matching condition (not just the first) so different
-      // conditions can stack; later matching conditions win for shared keys.
-      for (const condition of conditionalStylingConfigs) {
-        if (condition.entityId) {
-          const monitoredEntity = entities[condition.entityId];
-          if (monitoredEntity) {
-            const actualValue = getNestedValueFromPath(monitoredEntity, condition.attributePath || 'state');
-            const conditionMet = evaluateCondition(actualValue, condition.operator, condition.value);
-
-            if (conditionMet) {
-              if (condition.hideWidget) {
-                hide = true;
-              }
-              if (condition.ringClockOnOffState === 'on') {
-                isOn = true;
-              } else if (condition.ringClockOnOffState === 'off') {
-                isOn = false;
-              }
-            }
-          }
-        }
+    // Every matching rule applies, later ones win per key (shared engine).
+    for (const condition of conditionOverrides) {
+      if (condition.hideWidget) {
+        hide = true;
       }
+      if (condition.ringClockOnOffState === 'on') {
+        isOn = true;
+      } else if (condition.ringClockOnOffState === 'off') {
+        isOn = false;
+      }
+
     }
     return { finalIsOn: isOn, shouldHide: hide };
-  }, [widget, entitiesByConnection, activeConnectionDetails]);
+  }, [conditionOverrides, widget]);
 
   const handleClick = useCallback(async () => {
     if (isEditing || !widget.buttonActionType) return;

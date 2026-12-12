@@ -1,3 +1,38 @@
+# 0.14.0
+
+- **New: one conditional styling engine.** Rules can hold several clauses
+  combined with all or any, each negatable, and a case rule applies exactly
+  one branch (first match, with an optional otherwise). A clause can watch an
+  entity's state, an attribute, its last changed or last updated time, or
+  the clock (date-time, time of day, weekday, date, or a date in any year).
+  New operators: between, in, within (today, this week, last month, the last
+  7 days, ...). Values may be typed, a date-time, an expression relative to
+  now ("now-10m", "start_of_week", "end_of_month-1d"), or another entity.
+  Time windows wrap past midnight and date ranges past New Year, and
+  time-sensitive rules re-evaluate on their own at the moment they can
+  flip, so dwell times need no helper sensor.
+- **Fix: conditions on every widget type.** Gauge, Radial Progress,
+  Thermostat, Power Button, the clocks and the other widgets whose component
+  never read their rules now honour hide and show, position, size, opacity,
+  background, border and animation overrides. The Image widget now applies
+  the opacity override to its frame. Old flat rules work unchanged.
+- **Fix: scene lighting overrides turn lighting on.** A matched fixed-time
+  or palette override now lights the widget while the condition holds even
+  when its own scene lighting is off. The new "Replace all settings" mode
+  carries a complete scene lighting config, so a case rule can give each
+  weather state its own lighting.
+- **New: Screen / TV light type on the Light Source.** The box is the panel:
+  an optional lit face and a soft halo spilling from all four edges, with a
+  shorter reach and the cool white a TV throws. A bound media player counts
+  as lit while playing, paused or idle. Light effects add a TV flicker
+  preset, an Amount slider that scales every preset, and Scene changes: a
+  second colour the glow cuts to and drifts between, like a film changing
+  scenes.
+- **New: Last changed and Last updated in every value source**, so an
+  Entity Value, Button or Image can show how long since a door opened or
+  motion was seen. Prefix and suffix transforms and Entity Display read them
+  too. Home Assistant resets both on restart for most entities.
+
 # 0.13.3
 
 - **New: Room lights in Scene Lighting.** With any source other than Light

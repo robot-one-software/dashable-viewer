@@ -12,7 +12,7 @@ import { useHomeAssistant } from '@/hooks/useHomeAssistant';
 import { useHaConnectionStore } from '@/stores/haConnectionStore';
 import { useMediaPairsStore } from '@/stores/mediaPairsStore';
 import { resolveMediaRef } from '@/lib/mediaDevicePairs';
-import { DEFAULT_VERTICAL_ALIGN, getNestedValueFromPath, evaluateCondition, applyTransforms, DEFAULT_ANIMATION_TYPE, DEFAULT_ANIMATION_DURATION, DEFAULT_ROTATION_SPEED } from './widget-properties/properties-constants';
+import { DEFAULT_VERTICAL_ALIGN, getNestedValueFromPath, applyTransforms, DEFAULT_ANIMATION_TYPE, DEFAULT_ANIMATION_DURATION, DEFAULT_ROTATION_SPEED } from './widget-properties/properties-constants';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { useAudioScheduler } from '@/hooks/useAudioScheduler';
 import { useAppConfigStore } from '@/stores/appConfigStore';
@@ -21,6 +21,7 @@ import { useAutoHide } from '@/hooks/useAutoHide';
 import { OverflowText } from './shared/OverflowText';
 import { useNow } from '@/hooks/useNow';
 import { textFlowNeedsMeasure } from '@/lib/textFlow';
+import { useConditionOverrides } from '@/hooks/useConditionOverrides';
 
 interface EntityValueWidgetProps {
   widget: WidgetConfig;
@@ -106,6 +107,7 @@ export const EntityValueWidget: React.FC<EntityValueWidgetProps> = ({
   // A "time since/until" transform moves on its own; tick once a second only then.
   const hasLiveTimeTransform = !!widget.transforms?.some(t => t.type === 'time' && t.mode !== 'duration');
   const now = useNow(hasLiveTimeTransform ? 1000 : null);
+  const conditionOverrides = useConditionOverrides(widget, effectiveEntities);
   const { finalDisplayValue, finalUnit, computedStyles } = useMemo(() => {
     const defaults = {
       shouldHide: false,
@@ -125,40 +127,27 @@ export const EntityValueWidget: React.FC<EntityValueWidgetProps> = ({
 
     let computedResult = { ...defaults };
 
-    if (widget.conditionalStylingEnabled && widget.conditionalStylingConfigs) {
-      if (entity) {
-        // Apply EVERY matching condition (not just the first) so different
-        // conditions can stack — e.g. one sets color, another sets font.
-        // Later matching conditions win for any key they both set.
-        for (const condition of widget.conditionalStylingConfigs) {
-          if (condition.entityId) {
-            const monitoredEntity = effectiveEntities[condition.entityId];
-            if (monitoredEntity) {
-              const actualValue = getNestedValueFromPath(monitoredEntity, condition.attributePath || 'state');
-              if (evaluateCondition(actualValue, condition.operator, condition.value)) {
-                computedResult = {
-                  ...computedResult,
-                  shouldHide: computedResult.shouldHide || !!condition.hideWidget,
-                  textColor: condition.textColor ?? computedResult.textColor,
-                  backgroundColor: condition.backgroundColor ?? computedResult.backgroundColor,
-                  fontFamily: condition.fontFamily ?? computedResult.fontFamily,
-                  fontSize: condition.fontSize ?? computedResult.fontSize,
-                  fontWeight: condition.fontWeight ?? computedResult.fontWeight,
-                  textAlign: condition.textAlign ?? computedResult.textAlign,
-                  verticalAlign: condition.verticalAlign ?? computedResult.verticalAlign,
-                  x: condition.x ?? computedResult.x,
-                  y: condition.y ?? computedResult.y,
-                  width: condition.width ?? computedResult.width,
-                  height: condition.height ?? computedResult.height,
-                  rotation: condition.rotation ?? computedResult.rotation,
-                  flipHorizontal: condition.flipHorizontal ?? computedResult.flipHorizontal,
-                  flipVertical: condition.flipVertical ?? computedResult.flipVertical,
-                };
-              }
-            }
-          }
-        }
-      }
+    // Every matching rule applies, later ones win per key (shared engine).
+    for (const condition of conditionOverrides) {
+      computedResult = {
+        ...computedResult,
+        shouldHide: computedResult.shouldHide || !!condition.hideWidget,
+        textColor: condition.textColor ?? computedResult.textColor,
+        backgroundColor: condition.backgroundColor ?? computedResult.backgroundColor,
+        fontFamily: condition.fontFamily ?? computedResult.fontFamily,
+        fontSize: condition.fontSize ?? computedResult.fontSize,
+        fontWeight: condition.fontWeight ?? computedResult.fontWeight,
+        textAlign: condition.textAlign ?? computedResult.textAlign,
+        verticalAlign: condition.verticalAlign ?? computedResult.verticalAlign,
+        x: condition.x ?? computedResult.x,
+        y: condition.y ?? computedResult.y,
+        width: condition.width ?? computedResult.width,
+        height: condition.height ?? computedResult.height,
+        rotation: condition.rotation ?? computedResult.rotation,
+        flipHorizontal: condition.flipHorizontal ?? computedResult.flipHorizontal,
+        flipVertical: condition.flipVertical ?? computedResult.flipVertical,
+      };
+
     }
 
     const rawValue = getNestedValueFromPath(entity, widget.valueAttributePath || 'state');
@@ -179,7 +168,7 @@ export const EntityValueWidget: React.FC<EntityValueWidgetProps> = ({
       finalUnit: unit,
       computedStyles: computedResult
     };
-  }, [widget, entity, effectiveEntities, now]);
+  }, [conditionOverrides, widget, entity, effectiveEntities, now]);
 
   // Hook for audio scheduling and announcements
   useAudioScheduler(widget.audioConfig, String(finalDisplayValue), geminiTtsAllowed);

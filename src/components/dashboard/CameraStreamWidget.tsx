@@ -11,7 +11,8 @@ import { useDashboardStore } from '@/stores/dashboardStore';
 import { goToDashboardPage } from '@/stores/dashboardPagesStore';
 import { useEntityStore } from '@/stores/entityStore';
 import { useHomeAssistant } from '@/hooks/useHomeAssistant';
-import { getNestedValueFromPath, evaluateCondition, DEFAULT_IMAGE_OPACITY, DEFAULT_IMAGE_SCALE, DEFAULT_ANIMATION_TYPE, DEFAULT_ANIMATION_DURATION, DEFAULT_ROTATION_SPEED } from './widget-properties/properties-constants';
+import { DEFAULT_IMAGE_OPACITY, DEFAULT_IMAGE_SCALE, DEFAULT_ANIMATION_TYPE, DEFAULT_ANIMATION_DURATION, DEFAULT_ROTATION_SPEED } from './widget-properties/properties-constants';
+import { useConditionOverrides } from '@/hooks/useConditionOverrides';
 
 
 interface CameraStreamWidgetProps {
@@ -81,6 +82,7 @@ export const CameraStreamWidget: React.FC<CameraStreamWidgetProps> = ({
     return getHttpBaseUrl(primaryHaBaseUrlProp || activeConnectionDetails?.url);
   }, [widget.haConnectionId, definedHaConfigs, primaryHaBaseUrlProp, activeConnectionDetails]);
 
+  const conditionOverrides = useConditionOverrides(widget, effectiveEntities);
   const computedStyles = useMemo(() => {
     const defaults = {
       shouldHide: false,
@@ -101,40 +103,28 @@ export const CameraStreamWidget: React.FC<CameraStreamWidgetProps> = ({
 
     let computedResult = { ...defaults };
 
-    if (widget.conditionalStylingEnabled && widget.conditionalStylingConfigs?.length) {
-      // Apply EVERY matching condition (not just the first) so different
-      // conditions can stack; later matching conditions win for shared keys.
-      for (const condition of widget.conditionalStylingConfigs) {
-        if (condition.entityId) {
-          const monitoredEntity = effectiveEntities[condition.entityId];
-          if (monitoredEntity) {
-            const actualValue = getNestedValueFromPath(monitoredEntity, condition.attributePath || 'state');
-            const conditionMet = evaluateCondition(actualValue, condition.operator, condition.value);
+    // Every matching rule applies, later ones win per key (shared engine).
+    for (const condition of conditionOverrides) {
+      computedResult = {
+        shouldHide: computedResult.shouldHide || !!condition.hideWidget,
+        backgroundColor: condition.backgroundColor || computedResult.backgroundColor,
+        rotation: condition.rotation ?? computedResult.rotation,
+        imageOpacity: condition.imageOpacity ?? computedResult.imageOpacity,
+        imageScale: condition.imageScale ?? computedResult.imageScale,
+        animationType: condition.animationType || computedResult.animationType,
+        animationDuration: condition.animationDuration ?? computedResult.animationDuration,
+        animationRotationSpeed: condition.animationRotationSpeed ?? computedResult.animationRotationSpeed,
+        borderRadiusTopLeft: condition.borderRadiusTopLeft ?? computedResult.borderRadiusTopLeft,
+        borderRadiusTopRight: condition.borderRadiusTopRight ?? computedResult.borderRadiusTopRight,
+        borderRadiusBottomRight: condition.borderRadiusBottomRight ?? computedResult.borderRadiusBottomRight,
+        borderRadiusBottomLeft: condition.borderRadiusBottomLeft ?? computedResult.borderRadiusBottomLeft,
+        flipHorizontal: condition.flipHorizontal ?? computedResult.flipHorizontal,
+        flipVertical: condition.flipVertical ?? computedResult.flipVertical,
+      };
 
-            if (conditionMet) {
-              computedResult = {
-                shouldHide: computedResult.shouldHide || !!condition.hideWidget,
-                backgroundColor: condition.backgroundColor || computedResult.backgroundColor,
-                rotation: condition.rotation ?? computedResult.rotation,
-                imageOpacity: condition.imageOpacity ?? computedResult.imageOpacity,
-                imageScale: condition.imageScale ?? computedResult.imageScale,
-                animationType: condition.animationType || computedResult.animationType,
-                animationDuration: condition.animationDuration ?? computedResult.animationDuration,
-                animationRotationSpeed: condition.animationRotationSpeed ?? computedResult.animationRotationSpeed,
-                borderRadiusTopLeft: condition.borderRadiusTopLeft ?? computedResult.borderRadiusTopLeft,
-                borderRadiusTopRight: condition.borderRadiusTopRight ?? computedResult.borderRadiusTopRight,
-                borderRadiusBottomRight: condition.borderRadiusBottomRight ?? computedResult.borderRadiusBottomRight,
-                borderRadiusBottomLeft: condition.borderRadiusBottomLeft ?? computedResult.borderRadiusBottomLeft,
-                flipHorizontal: condition.flipHorizontal ?? computedResult.flipHorizontal,
-                flipVertical: condition.flipVertical ?? computedResult.flipVertical,
-              };
-            }
-          }
-        }
-      }
     }
     return computedResult;
-  }, [widget, effectiveEntities]);
+  }, [conditionOverrides, widget]);
 
 
   const entity = widget.entityId ? effectiveEntities[widget.entityId] : null;

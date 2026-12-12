@@ -1044,34 +1044,80 @@ body {
    left alone and can still fade on entity changes. */
 @keyframes ls-pulse {
   0%, 100% { opacity: 1; }
-  50% { opacity: 0.55; }
+  50% { opacity: calc(1 - 0.45 * var(--ls-flicker-amount, 1)); }
 }
 
 @keyframes ls-candle {
   0% { opacity: 1; }
-  13% { opacity: 0.86; }
-  27% { opacity: 0.97; }
-  41% { opacity: 0.78; }
-  55% { opacity: 0.95; }
-  69% { opacity: 0.84; }
+  13% { opacity: calc(1 - 0.14 * var(--ls-flicker-amount, 1)); }
+  27% { opacity: calc(1 - 0.03 * var(--ls-flicker-amount, 1)); }
+  41% { opacity: calc(1 - 0.22 * var(--ls-flicker-amount, 1)); }
+  55% { opacity: calc(1 - 0.05 * var(--ls-flicker-amount, 1)); }
+  69% { opacity: calc(1 - 0.16 * var(--ls-flicker-amount, 1)); }
   83% { opacity: 1; }
-  100% { opacity: 0.9; }
+  100% { opacity: calc(1 - 0.1 * var(--ls-flicker-amount, 1)); }
 }
 
 @keyframes ls-flicker {
   0%, 100% { opacity: 1; }
-  8% { opacity: 0.3; }
+  8% { opacity: calc(1 - 0.7 * var(--ls-flicker-amount, 1)); }
   10% { opacity: 1; }
   43% { opacity: 1; }
-  45% { opacity: 0.5; }
+  45% { opacity: calc(1 - 0.5 * var(--ls-flicker-amount, 1)); }
   47% { opacity: 1; }
-  71% { opacity: 0.85; }
+  71% { opacity: calc(1 - 0.15 * var(--ls-flicker-amount, 1)); }
   73% { opacity: 1; }
+}
+
+/* A television: fast, small, uneven brightness steps with the odd brighter cut.
+   Every preset's depth scales by --ls-flicker-amount (0–1): 1 is the full
+   preset, a monitor wants 0.1–0.3. */
+@keyframes ls-tv {
+  0%, 100% { opacity: 1; }
+  7% { opacity: calc(1 - 0.14 * var(--ls-flicker-amount, 1)); }
+  11% { opacity: calc(1 - 0.06 * var(--ls-flicker-amount, 1)); }
+  19% { opacity: calc(1 - 0.22 * var(--ls-flicker-amount, 1)); }
+  23% { opacity: calc(1 - 0.1 * var(--ls-flicker-amount, 1)); }
+  31% { opacity: 1; }
+  38% { opacity: calc(1 - 0.3 * var(--ls-flicker-amount, 1)); }
+  40% { opacity: calc(1 - 0.04 * var(--ls-flicker-amount, 1)); }
+  52% { opacity: calc(1 - 0.18 * var(--ls-flicker-amount, 1)); }
+  57% { opacity: calc(1 - 0.12 * var(--ls-flicker-amount, 1)); }
+  66% { opacity: 1; }
+  71% { opacity: calc(1 - 0.36 * var(--ls-flicker-amount, 1)); }
+  72% { opacity: 1; }
+  84% { opacity: calc(1 - 0.16 * var(--ls-flicker-amount, 1)); }
+  91% { opacity: calc(1 - 0.08 * var(--ls-flicker-amount, 1)); }
 }
 
 .ls-flicker-pulse { animation: ls-pulse var(--ls-flicker-duration, 3s) ease-in-out infinite; will-change: opacity; }
 .ls-flicker-candle { animation: ls-candle var(--ls-flicker-duration, 3s) ease-in-out infinite; will-change: opacity; }
 .ls-flicker-flicker { animation: ls-flicker var(--ls-flicker-duration, 3s) linear infinite; will-change: opacity; }
+.ls-flicker-tv { animation: ls-tv var(--ls-flicker-duration, 3s) steps(1, end) infinite; will-change: opacity; }
+
+/* Scene changes: the Light Source's base glow (a) and its second colour (b)
+   crossfade in antiphase, mostly as quick cuts with a few slow drifts and long
+   holds, like a film cutting between warm interiors and cool night shots. */
+@keyframes ls-scene-a {
+  0%, 17% { opacity: 1; }
+  18%, 29% { opacity: 0; }
+  30%, 44% { opacity: 1; }
+  52%, 63% { opacity: 0.25; }
+  64%, 78% { opacity: 1; }
+  79%, 90% { opacity: 0; }
+  91%, 100% { opacity: 1; }
+}
+@keyframes ls-scene-b {
+  0%, 17% { opacity: 0; }
+  18%, 29% { opacity: 1; }
+  30%, 44% { opacity: 0; }
+  52%, 63% { opacity: 0.75; }
+  64%, 78% { opacity: 0; }
+  79%, 90% { opacity: 1; }
+  91%, 100% { opacity: 0; }
+}
+.ls-scene-a { animation: ls-scene-a var(--ls-scene-duration, 40s) linear infinite; }
+.ls-scene-b { animation: ls-scene-b var(--ls-scene-duration, 40s) linear infinite; }
 
 /* 3D Card Flip Utilities */
 .perspective-1000 {

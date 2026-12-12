@@ -12,6 +12,7 @@ import { useMediaPairsStore } from '@/stores/mediaPairsStore';
 import { AlignCenter, AlignLeft, AlignRight, AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd } from 'lucide-react';
 import { format } from 'date-fns';
 import { resolveTimeValue, sourceUnitHint, timeUnitAbbr, parseDuration, parseInstant, formatDurationCompact } from '@/lib/timeValue';
+import { evaluateCondition as evaluateConditionImpl, readEntityPath } from '@/lib/conditions';
 
 export const FONT_OPTIONS = [
   { value: 'Inter', label: 'Inter (Sans-Serif)' },
@@ -857,28 +858,7 @@ export const getWidgetMinDimensions = (type?: WidgetConfig['type']): { minW: num
 
 export const getNestedValueFromPath = (entity: { state: any, attributes: any } | null, path?: string): any => {
   if (!entity) return undefined;
-  if (!path || path === MAIN_STATE_DISPLAY_VALUE || path === 'state') {
-    return entity.state;
-  }
-  // Pseudo-paths for the entity's own timestamps (offered by AttributeSelector
-  // with includeTimestamps). Checked before the bare-attribute fallback so an
-  // attribute that happens to be called last_changed cannot shadow them.
-  if (path === 'last_changed' || path === 'last_updated') {
-    const stamped = entity as { last_changed?: string; last_updated?: string };
-    return path === 'last_changed' ? (stamped.last_changed ?? stamped.last_updated) : stamped.last_updated;
-  }
-  if (path.startsWith('attributes.')) {
-    const attributePath = path.substring('attributes.'.length);
-    if (!attributePath) return entity.attributes;
-    if (typeof entity.attributes !== 'object' || entity.attributes === null) return undefined;
-    return attributePath.split('.').reduce((acc: any, part: string) => acc && acc[part], entity.attributes);
-  }
-
-  if (typeof entity.attributes === 'object' && entity.attributes !== null && Object.prototype.hasOwnProperty.call(entity.attributes, path)) {
-    return entity.attributes[path];
-  }
-
-  return undefined;
+  return readEntityPath(entity, path === MAIN_STATE_DISPLAY_VALUE ? 'state' : path);
 };
 
 export const toCssVarSafeKey = (str: string) => {
@@ -886,51 +866,10 @@ export const toCssVarSafeKey = (str: string) => {
   return str.replace(/[^a-zA-Z0-9_]/g, "_").replace(/^[^a-zA-Z_]+/, (match) => `_${match}`);
 };
 
-export const evaluateCondition = (
-  actualValue: any,
-  operator: ConditionConfig['operator'],
-  comparisonValueStr: string | undefined
-): boolean => {
-  if (operator === 'is_null') {
-    return actualValue === null || actualValue === undefined || actualValue === '';
-  }
-  if (operator === 'is_not_null') {
-    return actualValue !== null && actualValue !== undefined && actualValue !== '';
-  }
-
-  // From here on, if either value is missing, we can't do a meaningful comparison.
-  if (comparisonValueStr === undefined || actualValue === undefined || actualValue === null) {
-    return false;
-  }
-
-  const opsRequiringNumber = ['gt', 'gte', 'lt', 'lte'];
-  if (opsRequiringNumber.includes(operator!)) {
-    const numActual = parseFloat(String(actualValue));
-    const numComparison = parseFloat(comparisonValueStr);
-    // If either value is not a number, the comparison is invalid for these operators.
-    if (isNaN(numActual) || isNaN(numComparison)) return false;
-
-    switch (operator) {
-      case 'gt': return numActual > numComparison;
-      case 'gte': return numActual >= numComparison;
-      case 'lt': return numActual < numComparison;
-      case 'lte': return numActual <= numComparison;
-      default: return false;
-    }
-  } else {
-    // For string-based comparisons, convert both to strings and trim whitespace.
-    const strActual = String(actualValue).trim();
-    const strComparison = String(comparisonValueStr).trim();
-
-    switch (operator) {
-      case 'eq': return strActual.toLowerCase() === strComparison.toLowerCase();
-      case 'ne': return strActual.toLowerCase() !== strComparison.toLowerCase();
-      case 'includes': return strActual.toLowerCase().includes(strComparison.toLowerCase());
-      case 'not_includes': return !strActual.toLowerCase().includes(strComparison.toLowerCase());
-      default: return false;
-    }
-  }
-};
+// The comparison lives in the condition engine; re-exported for the many
+// callers that import it from here (ticker items, countdown seconds, table
+// rows, stage rules, placeholders, conditional navigation and visibility …).
+export const evaluateCondition = evaluateConditionImpl;
 
 export const AUTO_HIDE_ANIMATION_OPTIONS = [
   { value: 'fade', label: 'Fade Out' },
@@ -1054,8 +993,8 @@ export const applyTransforms = (
           id && id.startsWith('pair:') ? (resolveMediaRef(id, allEntities, pairs)?.entityId ?? id) : id;
         const prefixId = resolveConcatId(transform.prefixEntityId);
         const suffixId = resolveConcatId(transform.suffixEntityId);
-        let prefix = prefixId ? String(getNestedValueFromPath({ state: allEntities[prefixId]?.state, attributes: allEntities[prefixId]?.attributes }, transform.prefixAttributePath || 'state') ?? '') : (transform.prefixText || '');
-        let suffix = suffixId ? String(getNestedValueFromPath({ state: allEntities[suffixId]?.state, attributes: allEntities[suffixId]?.attributes }, transform.suffixAttributePath || 'state') ?? '') : (transform.suffixText || '');
+        let prefix = prefixId ? String(getNestedValueFromPath(allEntities[prefixId] ?? null, transform.prefixAttributePath || 'state') ?? '') : (transform.prefixText || '');
+        let suffix = suffixId ? String(getNestedValueFromPath(allEntities[suffixId] ?? null, transform.suffixAttributePath || 'state') ?? '') : (transform.suffixText || '');
         finalValue = `${prefix}${finalValue}${suffix}`;
       } else if (transform.type === 'ordinalize') {
         let valueAsString = String(finalValue);
