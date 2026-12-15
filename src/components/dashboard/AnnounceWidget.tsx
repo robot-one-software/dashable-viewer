@@ -15,6 +15,7 @@ import { useAudioScheduler } from '@/hooks/useAudioScheduler';
 import { useAppConfigStore } from '@/stores/appConfigStore';
 import { format } from 'date-fns';
 import { useConditionOverrides } from '@/hooks/useConditionOverrides';
+import { pickTextStyle, mergeTextStyle, textStyleCss } from '@/lib/textStyle';
 
 interface AnnounceWidgetProps {
   widget: WidgetConfig;
@@ -59,6 +60,7 @@ export const AnnounceWidget: React.FC<AnnounceWidgetProps> = ({
       fontFamily: widget.fontFamily ?? DEFAULT_FONT_FAMILY,
       fontSize: widget.fontSize ?? DEFAULT_FONT_SIZE_PX,
       fontWeight: widget.fontWeight ?? DEFAULT_FONT_WEIGHT,
+      textStyle: pickTextStyle(widget),
       textAlign: widget.textAlign ?? DEFAULT_TEXT_ALIGN,
       verticalAlign: widget.verticalAlign ?? DEFAULT_VERTICAL_ALIGN,
     };
@@ -74,6 +76,7 @@ export const AnnounceWidget: React.FC<AnnounceWidgetProps> = ({
         fontFamily: condition.fontFamily ?? computedResult.fontFamily,
         fontSize: condition.fontSize ?? computedResult.fontSize,
         fontWeight: condition.fontWeight ?? computedResult.fontWeight,
+        textStyle: mergeTextStyle(computedResult.textStyle, condition),
         textAlign: condition.textAlign ?? computedResult.textAlign,
         verticalAlign: condition.verticalAlign ?? computedResult.verticalAlign,
       };
@@ -144,7 +147,7 @@ export const AnnounceWidget: React.FC<AnnounceWidgetProps> = ({
               </div>
             )}
             {(!errorMsg || (isEditing && isDimmed && !errorMsg) || (!isEditing)) && (
-              <p className={cn("break-all w-full")} style={{ fontSize: `${fontSize}px`, fontFamily: fontFamily, fontWeight: fontWeight, color: computedStyles.textColor }} title={String(stateToDisplay)}>
+              <p className={cn("break-all w-full")} style={{ fontSize: `${fontSize}px`, fontFamily: fontFamily, fontWeight: fontWeight, color: computedStyles.textColor, ...textStyleCss(computedStyles.textStyle) }} title={String(stateToDisplay)}>
                 {String(stateToDisplay)}
               </p>
             )}

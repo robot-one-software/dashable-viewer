@@ -18,6 +18,7 @@ import {
   legacyCompletionAction, TRIGGERED_HIDE_GRACE_MS, type CountdownTrigger,
 } from '@/lib/countdown';
 import { GripVertical } from 'lucide-react';
+import { pickTextStyle, mergeTextStyle, textStyleCss } from '@/lib/textStyle';
 
 interface CountdownWidgetProps {
   widget: WidgetConfig;
@@ -100,6 +101,7 @@ export const CountdownWidget: React.FC<CountdownWidgetProps> = ({
       fontFamily: widget.fontFamily ?? DEFAULT_FONT_FAMILY,
       fontSize: widget.fontSize ?? DEFAULT_FONT_SIZE_PX,
       fontWeight: widget.fontWeight ?? DEFAULT_FONT_WEIGHT,
+      textStyle: pickTextStyle(widget),
       textAlign: widget.textAlign ?? DEFAULT_TEXT_ALIGN,
       verticalAlign: widget.verticalAlign ?? DEFAULT_VERTICAL_ALIGN,
     };
@@ -115,6 +117,7 @@ export const CountdownWidget: React.FC<CountdownWidgetProps> = ({
           fontFamily: condition.fontFamily ?? result.fontFamily,
           fontSize: condition.fontSize ?? result.fontSize,
           fontWeight: condition.fontWeight ?? result.fontWeight,
+          textStyle: mergeTextStyle(result.textStyle, condition),
           textAlign: condition.textAlign ?? result.textAlign,
           verticalAlign: condition.verticalAlign ?? result.verticalAlign,
         };
@@ -189,7 +192,7 @@ export const CountdownWidget: React.FC<CountdownWidgetProps> = ({
       >
         <div
           className={cn('h-full w-full flex flex-col p-2', alignmentClasses, isEditing && isDimmed && 'opacity-50')}
-          style={{ fontFamily, fontSize: `${fontSize}px`, fontWeight, color: computedStyles.textColor, lineHeight: 1.2 }}
+          style={{ fontFamily, fontSize: `${fontSize}px`, fontWeight, color: computedStyles.textColor, lineHeight: 1.2, ...textStyleCss(computedStyles.textStyle) }}
           title={parts.map(p => p.text).join('')}
         >
           <div className="flex flex-wrap gap-x-2">

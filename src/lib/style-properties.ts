@@ -63,6 +63,11 @@ export const STYLE_PROPERTY_KEYS = [
     'fontFamily',
     'fontSize',
     'fontWeight',
+    'fontStyle',
+    'lineHeight',
+    'letterSpacing',
+    'textTransform',
+    'textDecoration',
     'textAlign',
 
     // ============================================================

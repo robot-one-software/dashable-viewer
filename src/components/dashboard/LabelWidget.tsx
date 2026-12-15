@@ -17,6 +17,7 @@ import { useHomeAssistant } from '@/hooks/useHomeAssistant';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { OverflowText } from './shared/OverflowText';
 import { useConditionOverrides } from '@/hooks/useConditionOverrides';
+import { pickTextStyle, mergeTextStyle, textStyleCss } from '@/lib/textStyle';
 
 interface LabelWidgetProps {
   widget: WidgetConfig;
@@ -52,6 +53,7 @@ export const LabelWidget: React.FC<LabelWidgetProps> = ({
       fontSize: widget.fontSize || DEFAULT_FONT_SIZE_PX,
       fontFamily: widget.fontFamily || DEFAULT_FONT_FAMILY,
       fontWeight: widget.fontWeight || DEFAULT_FONT_WEIGHT,
+      textStyle: pickTextStyle(widget),
       rotation: widget.rotation || 0,
       borderRadiusTopLeft: widget.borderRadiusTopLeft ?? 0,
       borderRadiusTopRight: widget.borderRadiusTopRight ?? 0,
@@ -79,6 +81,7 @@ export const LabelWidget: React.FC<LabelWidgetProps> = ({
         fontSize: condition.fontSize || computedResult.fontSize,
         fontFamily: condition.fontFamily || computedResult.fontFamily,
         fontWeight: condition.fontWeight || computedResult.fontWeight,
+        textStyle: mergeTextStyle(computedResult.textStyle, condition),
         rotation: condition.rotation || computedResult.rotation,
         borderRadiusTopLeft: condition.borderRadiusTopLeft ?? computedResult.borderRadiusTopLeft,
         borderRadiusTopRight: condition.borderRadiusTopRight ?? computedResult.borderRadiusTopRight,
@@ -105,10 +108,11 @@ export const LabelWidget: React.FC<LabelWidgetProps> = ({
   }
 
   const renderPreviewContent = () => {
-    const fontStyles = {
+    const fontStyles: React.CSSProperties = {
       fontSize: `${computedStylesAndText.fontSize}px`,
       fontFamily: computedStylesAndText.fontFamily,
       fontWeight: computedStylesAndText.fontWeight,
+      ...textStyleCss(computedStylesAndText.textStyle),
     };
 
     const containerClasses = cn(

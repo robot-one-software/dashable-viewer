@@ -10,6 +10,7 @@ import { useEntityStore } from '@/stores/entityStore';
 import { useHomeAssistant } from '@/hooks/useHomeAssistant';
 import { getNestedValueFromPath, evaluateCondition, DEFAULT_HISTORICAL_TICKER_SPEED, DEFAULT_VERTICAL_ALIGN } from './widget-properties/properties-constants';
 import { format } from 'date-fns';
+import { pickTextStyle, textStyleCss } from '@/lib/textStyle';
 
 interface HistoricalTickerItem {
   name: string; // The user-defined name for this feed
@@ -95,6 +96,7 @@ const getConditionalStyles = (value: string, configs: ConditionConfig[], default
         if (condition.fontFamily) finalStyle.fontFamily = condition.fontFamily;
         if (condition.fontSize) finalStyle.fontSize = `${condition.fontSize}px`;
         if (condition.fontWeight) finalStyle.fontWeight = condition.fontWeight;
+        Object.assign(finalStyle, textStyleCss(pickTextStyle(condition)));
         if (condition.backgroundColor) finalBackgroundColor = condition.backgroundColor;
         if (condition.animationType === 'fade') {
           finalAnimationClass = 'animate-fade-in-out';
@@ -326,6 +328,7 @@ export const HistoricalTickerWidget: React.FC<HistoricalTickerWidgetProps> = ({
       fontFamily,
       fontWeight,
       color: textColor,
+      ...textStyleCss(pickTextStyle(widget)),
     };
 
     const renderTickerItems = (keyPrefix: string) => (

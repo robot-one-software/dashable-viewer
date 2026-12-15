@@ -49,6 +49,7 @@ import {
   applyTransforms,
 } from './widget-properties/properties-constants';
 import { useConditionOverrides } from '@/hooks/useConditionOverrides';
+import { pickTextStyle, mergeTextStyle, textStyleCss } from '@/lib/textStyle';
 
 interface ButtonWidgetProps {
   widget: WidgetConfig;
@@ -254,6 +255,7 @@ export const ButtonWidget: React.FC<ButtonWidgetProps> = ({
     currentFontFamily,
     currentFontSize,
     currentFontWeight,
+    currentTextStyle,
   } = useMemo(() => {
     const mainActionEntity = widget.entityId ? effectiveEntities[widget.entityId] : null;
     let hide = false;
@@ -273,6 +275,7 @@ export const ButtonWidget: React.FC<ButtonWidgetProps> = ({
     let fontFamily = widget.fontFamily || DEFAULT_BUTTON_FONT_FAMILY;
     let fontSize = widget.fontSize || DEFAULT_BUTTON_FONT_SIZE_PX;
     let fontWeight = widget.fontWeight || DEFAULT_BUTTON_FONT_WEIGHT;
+    let textStyle = pickTextStyle(widget);
 
     // Every matching rule applies, later ones win per key (shared engine).
     for (const condition of conditionOverrides) {
@@ -288,6 +291,7 @@ export const ButtonWidget: React.FC<ButtonWidgetProps> = ({
       fontFamily = condition.fontFamily ?? fontFamily;
       fontSize = condition.fontSize ?? fontSize;
       fontWeight = condition.fontWeight ?? fontWeight;
+      textStyle = mergeTextStyle(textStyle, condition);
     }
 
     // Apply transforms to button text if configured
@@ -311,6 +315,7 @@ export const ButtonWidget: React.FC<ButtonWidgetProps> = ({
       currentFontFamily: fontFamily,
       currentFontSize: fontSize,
       currentFontWeight: fontWeight,
+      currentTextStyle: textStyle,
     };
   }, [widget, effectiveEntities, conditionOverrides]);
 
@@ -338,6 +343,7 @@ export const ButtonWidget: React.FC<ButtonWidgetProps> = ({
       fontFamily: currentFontFamily,
       fontSize: `${currentFontSize}px`,
       fontWeight: currentFontWeight,
+      ...textStyleCss(currentTextStyle),
     };
 
     // Border radius from style template or widget config

@@ -12,6 +12,7 @@
 //   4+ active → 2x2 grid (top four by priority)
 
 import React, { useMemo } from 'react';
+import { isContainerWidgetType } from '@/lib/containerTypes';
 import type { WidgetConfig, StageMember, StageMemberRule } from '@/types/dashboard';
 import type { DisplayEntity, HACallServiceMessage } from '@/types/home-assistant';
 import { cn } from '@/lib/utils';
@@ -264,7 +265,7 @@ export const StageWidget: React.FC<StageWidgetProps> = ({
     if (!memberWidget || !memberWidget.width || !memberWidget.height) return null;
     // Individual (non-group) members render through a synthetic single-child
     // group, so every widget type reuses the group container's render switch.
-    const isGroupish = memberWidget.type === 'group' || memberWidget.type === 'flip-widget';
+    const isGroupish = isContainerWidgetType(memberWidget.type);
     const group = isGroupish
       ? memberWidget
       : ({

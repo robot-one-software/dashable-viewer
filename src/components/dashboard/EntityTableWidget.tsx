@@ -14,6 +14,7 @@ import { GripVertical, AlertTriangle, ChevronUp, ChevronDown, ChevronsUp, Chevro
 import { useEntityStore } from '@/stores/entityStore';
 import { useHomeAssistant } from '@/hooks/useHomeAssistant';
 import { getNestedValueFromPath, evaluateCondition } from './widget-properties/properties-constants';
+import { pickTextStyle, textStyleCss } from '@/lib/textStyle';
 
 interface EntityTableWidgetProps {
   widget: WidgetConfig;
@@ -204,6 +205,7 @@ export const EntityTableWidget: React.FC<EntityTableWidgetProps> = ({
     fontSize: `${widget.fontSize ?? 13}px`,
     fontWeight: widget.fontWeight || '400',
     color: widget.textColor || 'hsl(var(--foreground))',
+    ...textStyleCss(pickTextStyle(widget)),
   };
   const padY = widget.tableRowPaddingY ?? 5;
   const gridTemplate = columns.map(c => c.width ? `${c.width}px` : (c.kind === 'dot' ? '18px' : (c.kind === 'name' ? 'minmax(0, 1fr)' : 'auto'))).join(' ');

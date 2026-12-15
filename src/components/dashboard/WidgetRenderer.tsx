@@ -64,6 +64,7 @@ import { MultiSelectToggleWidget } from './MultiSelectToggleWidget';
 import { PlaceholderWidget } from './PlaceholderWidget';
 import { WebSnippetWidget } from './WebSnippetWidget';
 import { FlipWidget } from './FlipWidget';
+import { CollectionWidget } from './CollectionWidget';
 import { SmartGroupWidget } from './SmartGroupWidget';
 import { cn } from '@/lib/utils';
 import { useDashboardStore } from '@/stores/dashboardStore';
@@ -159,6 +160,10 @@ export function WidgetRenderer({
     // through the same hook, which is memoised per widget.
     const matchedConditions = useConditionOverrides(widget);
     const styledWidget = useMemo(() => applyUniversalOverrides(widget, matchedConditions), [widget, matchedConditions]);
+    // While the panel previews one of this widget's rules, the selection ring
+    // hugs the box the preview draws (its position override), not the stored one.
+    const previewed = useDashboardStore(state => state.conditionPreview?.widgetId === widget.id);
+    const ringBox = previewed ? styledWidget : widget;
     const contentWidget = depthHas3d
         ? { ...styledWidget, perspective: undefined, rotateX: undefined, rotateY: undefined, rotateZ: undefined, rotation: undefined }
         : styledWidget;
@@ -279,6 +284,13 @@ export function WidgetRenderer({
                 />;
             case 'flip-widget':
                 return <FlipWidget
+                    key={key}
+                    {...commonProps}
+                    {...groupContainerSpecificProps}
+                    callService={callService}
+                />;
+            case 'collection-widget':
+                return <CollectionWidget
                     key={key}
                     {...commonProps}
                     {...groupContainerSpecificProps}
@@ -443,16 +455,16 @@ export function WidgetRenderer({
                             className="rounded-md ring-2 ring-primary ring-offset-2 ring-offset-background shadow-[0_0_0_1px_hsl(var(--primary))]"
                             style={{
                                 position: 'absolute',
-                                left: `${widget.x}px`,
-                                top: `${widget.y}px`,
-                                width: `${widget.width}px`,
-                                height: `${widget.height}px`,
+                                left: `${ringBox.x}px`,
+                                top: `${ringBox.y}px`,
+                                width: `${ringBox.width}px`,
+                                height: `${ringBox.height}px`,
                                 zIndex: 40,
                                 pointerEvents: 'none',
                                 // Follow the widget's rotation so the selection box hugs
                                 // rotated content (e.g. vertical text) instead of drawing
                                 // a wide horizontal box around it.
-                                transform: widget.rotation ? `rotate(${widget.rotation}deg)` : undefined,
+                                transform: ringBox.rotation ? `rotate(${ringBox.rotation}deg)` : undefined,
                                 transformOrigin: 'center',
                             }}
                         />

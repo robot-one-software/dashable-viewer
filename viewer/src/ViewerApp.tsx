@@ -5,6 +5,7 @@ import { useDashboardStore } from '@/stores/dashboardStore';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { DashboardConfig } from '@/types/dashboard';
 import { unsealDashboard } from '@/lib/dashboardSeal';
+import { googleFontsHref, isBuiltInFont, syncFontStylesheet } from '@/lib/userFonts';
 import { applyImageCache } from './imageCache';
 import { ViewerCanvas } from './ViewerCanvas';
 import { ViewerBackground } from './ViewerBackground';
@@ -68,6 +69,12 @@ export const ViewerApp: React.FC<ViewerAppProps> = ({ jsonUrl, getHass, hassRead
   const [list, setList] = useState<DashMeta[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [dashboard, setDashboard] = useState<DashboardConfig | null>(null);
+  // Fonts beyond the built-ins travel with the dashboard (dashboard.fonts,
+  // set at sync time from the owner's library); load them from Google Fonts.
+  const dashboardFonts = dashboard?.fonts;
+  useEffect(() => {
+    syncFontStylesheet(googleFontsHref((dashboardFonts ?? []).filter(f => !isBuiltInFont(f.family))));
+  }, [dashboardFonts]);
   const [error, setError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   // Auto-update: silently re-sync from Dashable and hot-reload the shown

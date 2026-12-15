@@ -239,6 +239,12 @@ export interface ConditionConfig extends ConditionClauseFields {
   fontSize?: number;
   fontFamily?: string;
   fontWeight?: string;
+  // Text style overrides (src/lib/textStyle.ts); unset = the widget's own.
+  fontStyle?: import('@/lib/textStyle').FontStyle;
+  lineHeight?: number;
+  letterSpacing?: number;
+  textTransform?: import('@/lib/textStyle').TextTransform;
+  textDecoration?: import('@/lib/textStyle').TextDecoration;
   textAlign?: 'left' | 'center' | 'right';
   verticalAlign?: 'top' | 'middle' | 'bottom';
   rotation?: number;
@@ -534,6 +540,77 @@ export interface VisualBoxAction {
 }
 
 
+// ---------------------------------------------------------------------------
+// Collection widget: a container whose children are the design for ONE record
+// of an array read from an entity attribute. The container steps through the
+// records (rotate / ticker / feed) and each child binds to record fields via
+// the synthetic `collection:<widgetId>:record` entity (src/lib/collection.ts).
+// ---------------------------------------------------------------------------
+export type CollectionDisplayStyle = 'rotate' | 'slide' | 'ticker' | 'feed' | 'grid';
+export type CollectionTransition = 'none' | 'fade' | 'slide-left' | 'slide-right' | 'slide-up' | 'slide-down' | 'flip-horizontal' | 'flip-vertical';
+
+export interface CollectionFilter {
+  id: string;
+  /** Dotted path inside a record, e.g. 'category' or 'media.type'. */
+  path: string;
+  operator: ConditionOperator;
+  value?: string;
+  value2?: string;
+}
+
+export interface CollectionConfig {
+  source: {
+    entityId?: string;
+    /** 'attributes.stories' — the array (or JSON string) to read. */
+    attributePath?: string;
+    /** The attribute holds a JSON string rather than a native array. */
+    parseJson?: boolean;
+    /** Record field used as the record entity's state (default: the index). */
+    stateField?: string;
+    /** Record field that identifies a record across refreshes. */
+    idField?: string;
+  };
+  transform?: {
+    filters?: CollectionFilter[];
+    sort?: { path: string; direction: 'asc' | 'desc'; as?: 'auto' | 'number' | 'text' | 'datetime' };
+    limit?: number;
+    /** Show a single record by position (after filter/sort/limit). */
+    index?: number;
+  };
+  display?: {
+    style?: CollectionDisplayStyle;
+    /** rotate / slide / grid: how long each record (or page) stays. */
+    displayDurationMs?: number;
+    transitionDurationMs?: number;
+    transition?: CollectionTransition;
+    /** ticker: px per second. */
+    tickerSpeed?: number;
+    tickerDirection?: 'left' | 'right';
+    /** ticker / feed: the record cell size along the scroll axis. */
+    itemWidth?: number;
+    itemHeight?: number;
+    gap?: number;
+    pauseOnHover?: boolean;
+    /** Record field holding a URL that a tap on the record opens (live mode). */
+    linkPath?: string;
+    emptyText?: string;
+    /** slide: records on screen at once (default 1) and the axis they line up on. */
+    visible?: number;
+    slideDirection?: 'horizontal' | 'vertical';
+    /** grid: the page layout; pages turn on the timer when there are more records. */
+    columns?: number;
+    rows?: number;
+    /** rotate / slide / grid: an input_number (1 = first record) or input_select
+     * (option position) that picks the record shown, like Flip's view entity. */
+    indexEntityId?: string;
+    /** Live-mode gestures on rotate / slide / grid: swipe (default on) and a
+     * tap on the left / right half (default off) step the records. */
+    swipe?: boolean;
+    tapSteps?: boolean;
+  };
+}
+
+
 export interface WidgetView {
   id: string;
   title: string;
@@ -566,8 +643,25 @@ export interface WidgetConfig {
   displayAttribute?: string;
   imageAttribute?: string;
   imageFit?: 'cover' | 'contain' | 'fill' | 'scale-down' | 'none';
+  /** Focal point when the fit crops (CSS object-position). Default centre. */
+  imagePosition?: 'center' | 'top' | 'bottom' | 'left' | 'right' | 'top left' | 'top right' | 'bottom left' | 'bottom right';
   imageOpacity?: number;
   imageScale?: number;
+  // Fallback picture: another entity's attribute when imageFallbackEntityId
+  // is set, else a static URL. Used when the main source has no URL or its
+  // picture fails to load. @see src/lib/imageSource.ts
+  imageFallbackEntityId?: string;
+  imageFallbackAttribute?: string;
+  /** What shows while there is no picture: nothing (default), the last picture, or a placeholder. */
+  imageMissingBehavior?: 'nothing' | 'keep-last' | 'placeholder';
+  // Opacity gradient (a CSS mask over the picture). Opaque up to
+  // imageGradientStart %, fading to imageGradientEndOpacity % at imageGradientEnd %.
+  imageGradientEnabled?: boolean;
+  imageGradientDirection?: string;      // CSS direction, e.g. 'to right'
+  imageGradientShape?: 'linear' | 'radial';
+  imageGradientStart?: number;          // 0–100, default 50
+  imageGradientEnd?: number;            // 0–100, default 100
+  imageGradientEndOpacity?: number;     // 0–100, default 0
   imageBorderRadiusTopLeft?: number;
   imageBorderRadiusTopRight?: number;
   imageBorderRadiusBottomRight?: number;
@@ -629,6 +723,13 @@ export interface WidgetConfig {
   fontSize?: number;
   fontFamily?: string;
   fontWeight?: string;
+  // Text style (src/lib/textStyle.ts): italic, line height (unitless),
+  // letter spacing (px), case and decoration. Unset keeps the widget's own.
+  fontStyle?: import('@/lib/textStyle').FontStyle;
+  lineHeight?: number;
+  letterSpacing?: number;
+  textTransform?: import('@/lib/textStyle').TextTransform;
+  textDecoration?: import('@/lib/textStyle').TextDecoration;
   textAlign?: 'left' | 'center' | 'right';
   verticalAlign?: 'top' | 'middle' | 'bottom';
   textColor?: string;
@@ -1369,6 +1470,9 @@ export interface WidgetConfig {
   /** Fade on on/off and brightness changes, in ms. */
   lightFadeMs?: number;
 
+  // Collection widget (see CollectionConfig)
+  collectionConfig?: CollectionConfig;
+
   // Multi-View Config
   views?: WidgetView[];
   currentViewIndex?: number; // Persisted state of which view is active
@@ -1944,6 +2048,10 @@ export interface WidgetConfig {
 }
 
 export interface DashboardConfig {
+  /** Google Fonts the dashboard uses beyond the built-ins, carried with it on
+   * export so the HA panel and an importing account can load them.
+   * @see src/lib/userFonts.ts */
+  fonts?: import('@/lib/userFonts').DashboardFont[];
   id: string;
   name: string;
   width: number | null;

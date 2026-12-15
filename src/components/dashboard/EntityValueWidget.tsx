@@ -22,6 +22,7 @@ import { OverflowText } from './shared/OverflowText';
 import { useNow } from '@/hooks/useNow';
 import { textFlowNeedsMeasure } from '@/lib/textFlow';
 import { useConditionOverrides } from '@/hooks/useConditionOverrides';
+import { pickTextStyle, mergeTextStyle, textStyleCss } from '@/lib/textStyle';
 
 interface EntityValueWidgetProps {
   widget: WidgetConfig;
@@ -116,6 +117,7 @@ export const EntityValueWidget: React.FC<EntityValueWidgetProps> = ({
       fontFamily: widget.fontFamily ?? DEFAULT_FONT_FAMILY,
       fontSize: widget.fontSize ?? DEFAULT_FONT_SIZE_PX,
       fontWeight: widget.fontWeight ?? DEFAULT_FONT_WEIGHT,
+      textStyle: pickTextStyle(widget),
       textAlign: widget.textAlign ?? DEFAULT_TEXT_ALIGN,
       verticalAlign: widget.verticalAlign ?? DEFAULT_VERTICAL_ALIGN,
       x: widget.x, y: widget.y,
@@ -137,6 +139,7 @@ export const EntityValueWidget: React.FC<EntityValueWidgetProps> = ({
         fontFamily: condition.fontFamily ?? computedResult.fontFamily,
         fontSize: condition.fontSize ?? computedResult.fontSize,
         fontWeight: condition.fontWeight ?? computedResult.fontWeight,
+        textStyle: mergeTextStyle(computedResult.textStyle, condition),
         textAlign: condition.textAlign ?? computedResult.textAlign,
         verticalAlign: condition.verticalAlign ?? computedResult.verticalAlign,
         x: condition.x ?? computedResult.x,
@@ -259,7 +262,7 @@ export const EntityValueWidget: React.FC<EntityValueWidgetProps> = ({
                 verticalAlign={verticalAlign}
                 title={String(stateToDisplay)}
                 textClassName="break-words w-full"
-                textStyle={{ fontSize: `${fontSize}px`, fontFamily: fontFamily, fontWeight: fontWeight, color: computedStyles.textColor }}
+                textStyle={{ fontSize: `${fontSize}px`, fontFamily: fontFamily, fontWeight: fontWeight, color: computedStyles.textColor, ...textStyleCss(computedStyles.textStyle) }}
               >
                 {String(stateToDisplay)}
                 {unitOfMeasurement && (

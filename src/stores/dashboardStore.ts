@@ -2,12 +2,15 @@
 
 'use client';
 
+import { isContainerWidgetType } from '@/lib/containerTypes';
+import { remapCollectionRefs } from '@/lib/collection';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { nanoid } from 'nanoid';
-import { stripOwnEntities } from '@/lib/conditions';
+import { stripOwnEntities, findConditionOverrides, patchConditionOverrides, seedPositionOverride } from '@/lib/conditions';
+import { commitFocusedField } from '@/lib/commitFocusedField';
 import { WIDGET_TEMPLATES } from '@/components/dashboard/widget-properties/properties-constants';
-import type { DashboardConfig, WidgetConfig, SavedWidgetConfig, ConditionalNavigationConfig, ConditionalVisibilityConfig, RefreshConfig, ConditionConfig, TransformConfig } from '@/types/dashboard';
+import type { DashboardConfig, WidgetConfig, SavedWidgetConfig, ConditionalNavigationConfig, ConditionalVisibilityConfig, RefreshConfig, ConditionConfig, ConditionOverrides, TransformConfig, CollectionConfig } from '@/types/dashboard';
 import { db } from '@/lib/firebase';
 import { doc, setDoc, collection, serverTimestamp, getDoc } from 'firebase/firestore';
 import { toast } from "@/hooks/use-toast";
@@ -38,7 +41,7 @@ const getAllWidgetsInGroupRecursive = (
   collectedIds.add(startWidgetId);
 
   const widget = allWidgetsMap.get(startWidgetId);
-  if (widget && (widget.type === 'group' || widget.type === 'flip-widget')) {
+  if (widget && isContainerWidgetType(widget.type)) {
     if (widget.childWidgetIds) {
       widget.childWidgetIds.forEach(childId => {
         getAllWidgetsInGroupRecursive(childId, allWidgetsMap, collectedIds);
@@ -85,6 +88,18 @@ interface DashboardState {
   editingGroupId: string | null;
   editingGroupType: string | null; // widget type of the container being edited (e.g. 'flip-widget'), captured on enter while the real config is still present
   editingGroupViewTitles: string[] | null; // flip container's view titles (for "flip to specific view" pickers inside the editor)
+  /** The collection whose template is open in the group editor. The editor
+   * runs on a mock config without the container, so the entity sync reads
+   * the source from here to keep `collection:<id>:record` published. */
+  editingCollection: { widgetId: string; haConnectionId?: string; config: CollectionConfig } | null;
+  /** Which record the template's "Current record" entity mirrors while editing. */
+  collectionPreviewIndex: number;
+  setCollectionPreviewIndex: (index: number) => void;
+  /** Client-only: the record each collection shows right now in live mode
+   * (rotate / slide / grid), so its "Current record" entity can follow and a
+   * widget outside the container can show "3 of 7" or the live headline. */
+  collectionLiveIndex: Map<string, number>;
+  setCollectionLiveIndex: (widgetId: string, index: number) => void;
   /** Nested editing (e.g. a group inside a flip widget's editor): each entry
    * snapshots the CONTAINER editor's mock config + context so saving/cancelling
    * the inner editor returns to the container instead of falling out to a
@@ -187,6 +202,13 @@ interface DashboardState {
   /** Client-only: the conditional-styling rule (and case) the panel is previewing, forced on while set. */
   conditionPreview: { widgetId: string; ruleId: string; caseId?: string } | null;
   setConditionPreview: (preview: { widgetId: string; ruleId: string; caseId?: string } | null) => void;
+  /** Client-only: the rule (or case) whose position override the canvas is editing
+   * ("Adjust on canvas"): drags and resizes of that widget write to it. Implies a preview of it. */
+  conditionCanvasEdit: { widgetId: string; ruleId: string; caseId?: string } | null;
+  /** Start (seeding the override's x, y, width and height from the widget so it does not jump) or stop canvas editing. */
+  setConditionCanvasEdit: (target: { widgetId: string; ruleId: string; caseId?: string } | null) => void;
+  /** Merge `patch` into one rule's (or case's) overrides on a widget. */
+  updateConditionOverrides: (widgetId: string, ruleId: string, caseId: string | undefined, patch: Partial<ConditionOverrides>) => void;
   updateRefreshConfig: (config: Partial<RefreshConfig>) => void;
   resetDashboardSetup: () => void;
   resizeGroupAndChildren: (groupId: string, newWidth: number, newHeight: number, baseline?: GroupResizeBaseline) => void;
@@ -232,6 +254,7 @@ interface DashboardState {
 
   // Internal trigger to save the dashboard.
   _triggerSave: () => void;
+  _endCanvasEditUnlessSelected: () => void;
   flushSave: () => Promise<void>;
 }
 
@@ -330,6 +353,17 @@ export const useDashboardStore = create<DashboardState>()(
       editingGroupId: null,
       editingGroupType: null,
       editingGroupViewTitles: null,
+      editingCollection: null,
+      collectionPreviewIndex: 0,
+      setCollectionPreviewIndex: (index) => set({ collectionPreviewIndex: Math.max(0, Math.floor(index)) }),
+      collectionLiveIndex: new Map<string, number>(),
+      setCollectionLiveIndex: (widgetId, index) => {
+        const cur = get().collectionLiveIndex;
+        if (cur.get(widgetId) === index) return;
+        const next = new Map(cur);
+        next.set(widgetId, index);
+        set({ collectionLiveIndex: next });
+      },
       nestedEditorStack: [],
       stagePreview: { stageId: null, memberIds: [] },
       setStagePreview: (stageId, memberIds) => set({ stagePreview: { stageId, memberIds } }),
@@ -338,6 +372,7 @@ export const useDashboardStore = create<DashboardState>()(
       conditionalVisibilityOverrides: new Map<string, { hidden: boolean; opacity: number }>(),
       actionVisibilityOverrides: new Map<string, boolean>(),
       conditionPreview: null,
+      conditionCanvasEdit: null,
       flipCommands: new Map<string, { nonce: number; backSeconds?: number; targetView?: number | 'next' | 'prev'; at: number }>(),
       countdownCommands: new Map<string, { nonce: number; seconds: number; at: number }>(),
       kioskUnlockedUntil: null,
@@ -347,14 +382,24 @@ export const useDashboardStore = create<DashboardState>()(
 
       setDashboardConfig: (config) => set({ dashboardConfig: config, isLoadingInitial: false }),
       setIsLoadingInitial: (isLoading) => set({ isLoadingInitial: isLoading }),
-      setSelectedWidgetIds: (ids) => set({ selectedWidgetIds: ids }),
-      toggleWidgetSelection: (id) =>
+      // Each setter first commits a property field still being typed in, so
+      // its value lands on the widget it was typed for (see commitFocusedField).
+      setSelectedWidgetIds: (ids) => { commitFocusedField(); set({ selectedWidgetIds: ids }); get()._endCanvasEditUnlessSelected(); },
+      toggleWidgetSelection: (id) => {
+        commitFocusedField();
         set((state) => ({
           selectedWidgetIds: state.selectedWidgetIds.includes(id)
             ? state.selectedWidgetIds.filter((selectedId) => selectedId !== id)
             : [...state.selectedWidgetIds, id],
-        })),
-      clearWidgetSelection: () => set({ selectedWidgetIds: [] }),
+        }));
+        get()._endCanvasEditUnlessSelected();
+      },
+      clearWidgetSelection: () => { commitFocusedField(); set({ selectedWidgetIds: [] }); get()._endCanvasEditUnlessSelected(); },
+      // A canvas edit lives only while its widget is the single selected one.
+      _endCanvasEditUnlessSelected: () => {
+        const { conditionCanvasEdit: edit, selectedWidgetIds } = get();
+        if (edit && !(selectedWidgetIds.length === 1 && selectedWidgetIds[0] === edit.widgetId)) set({ conditionCanvasEdit: null });
+      },
 
 
 
@@ -460,7 +505,7 @@ export const useDashboardStore = create<DashboardState>()(
                   };
                 }
                 // Handle Group Widget or Flip Widget Front Side
-                if (w.type === 'group' || w.type === 'flip-widget') {
+                if (isContainerWidgetType(w.type)) {
                   const updatedChildIds = [...(w.childWidgetIds || []), newWidget!.id];
                   console.warn('[DashboardStore] Updated childWidgetIds:', updatedChildIds);
                   return {
@@ -510,7 +555,7 @@ export const useDashboardStore = create<DashboardState>()(
             if (!idMap.has(oldId)) {
               const newId = nanoid();
               idMap.set(oldId, newId);
-              if (widget.type === 'group' || widget.type === 'flip-widget') {
+              if (isContainerWidgetType(widget.type)) {
                 if (widget.childWidgetIds) {
                   const children = deepCopiedWidgets.filter(w => widget.childWidgetIds!.includes(w.id));
                   assignNewIds(children);
@@ -541,7 +586,7 @@ export const useDashboardStore = create<DashboardState>()(
         const minY = topLevelTemplateWidgets.length > 0 ? Math.min(...topLevelTemplateWidgets.map(w => w.y)) : 0;
 
         deepCopiedWidgets.forEach(originalWidget => {
-          const newWidget: WidgetConfig = { ...originalWidget };
+          const newWidget: WidgetConfig = remapCollectionRefs({ ...originalWidget }, idMap);
           newWidget.id = idMap.get(originalWidget.id)!;
 
           if (groupId) { // Pasting inside a group editor
@@ -567,7 +612,7 @@ export const useDashboardStore = create<DashboardState>()(
             }
           }
 
-          if ((newWidget.type === 'group' || newWidget.type === 'flip-widget')) {
+          if (isContainerWidgetType(newWidget.type)) {
             if (newWidget.childWidgetIds) {
               newWidget.childWidgetIds = newWidget.childWidgetIds
                 .map(childId => idMap.get(childId))
@@ -689,7 +734,7 @@ export const useDashboardStore = create<DashboardState>()(
             if (allIdsToRemove.has(id)) return;
             allIdsToRemove.add(id);
             const widget = state.dashboardConfig!.widgets.find(w => w.id === id);
-            if (widget && (widget.type === 'group' || widget.type === 'flip-widget')) {
+            if (widget && isContainerWidgetType(widget.type)) {
               if (widget.childWidgetIds) {
                 widget.childWidgetIds.forEach(childId => processForRemoval(childId));
               }
@@ -728,7 +773,7 @@ export const useDashboardStore = create<DashboardState>()(
           widgetsToDuplicate.forEach(w => idMap.set(w.id, nanoid()));
 
           newWidgets = widgetsToDuplicate.map(originalWidget => {
-            const newWidget: WidgetConfig = JSON.parse(JSON.stringify(originalWidget));
+            const newWidget: WidgetConfig = remapCollectionRefs(JSON.parse(JSON.stringify(originalWidget)), idMap);
             newWidget.id = idMap.get(originalWidget.id)!;
 
             if (!originalWidget.groupId) { // Only adjust top-level widget position
@@ -742,7 +787,7 @@ export const useDashboardStore = create<DashboardState>()(
               delete newWidget.groupId;
             }
 
-            if ((newWidget.type === 'group' || newWidget.type === 'flip-widget')) {
+            if (isContainerWidgetType(newWidget.type)) {
               if (newWidget.childWidgetIds) {
                 newWidget.childWidgetIds = newWidget.childWidgetIds
                   .map(childId => idMap.get(childId))
@@ -874,7 +919,7 @@ export const useDashboardStore = create<DashboardState>()(
           widgetsToDuplicate.forEach(w => idMap.set(w.id, nanoid()));
 
           const newWidgets = widgetsToDuplicate.map(originalWidget => {
-            const newWidget: WidgetConfig = JSON.parse(JSON.stringify(originalWidget));
+            const newWidget: WidgetConfig = remapCollectionRefs(JSON.parse(JSON.stringify(originalWidget)), idMap);
             newWidget.id = idMap.get(originalWidget.id)!;
 
             const isTopLevelInSelection = !originalWidget.groupId || !idMap.has(originalWidget.groupId);
@@ -888,7 +933,7 @@ export const useDashboardStore = create<DashboardState>()(
               newWidget.groupId = idMap.get(newWidget.groupId)!;
             }
 
-            if ((newWidget.type === 'group' || newWidget.type === 'flip-widget')) {
+            if (isContainerWidgetType(newWidget.type)) {
               if (newWidget.childWidgetIds) {
                 newWidget.childWidgetIds = newWidget.childWidgetIds
                   .map(childId => idMap.get(childId))
@@ -927,7 +972,7 @@ export const useDashboardStore = create<DashboardState>()(
         set((state) => {
           if (!state.dashboardConfig) return state;
 
-          const groupWidget = state.dashboardConfig.widgets.find(w => w.id === groupId && (w.type === 'group' || w.type === 'flip-widget'));
+          const groupWidget = state.dashboardConfig.widgets.find(w => w.id === groupId && isContainerWidgetType(w.type));
           if (!groupWidget) return state;
 
           const children = [
@@ -1474,9 +1519,37 @@ export const useDashboardStore = create<DashboardState>()(
         set({ countdownCommands: next });
       },
       setConditionPreview: (preview) => {
-        const cur = get().conditionPreview;
-        if (cur === preview || (cur && preview && cur.widgetId === preview.widgetId && cur.ruleId === preview.ruleId && cur.caseId === preview.caseId)) return;
-        set({ conditionPreview: preview });
+        const { conditionPreview: cur, conditionCanvasEdit: edit } = get();
+        const same = (a: { widgetId: string; ruleId: string; caseId?: string } | null, b: typeof a) =>
+          a === b || (!!a && !!b && a.widgetId === b.widgetId && a.ruleId === b.ruleId && a.caseId === b.caseId);
+        if (same(cur, preview)) return;
+        // A canvas edit only makes sense while its rule is the one previewed.
+        set({ conditionPreview: preview, ...(edit && !same(edit, preview) ? { conditionCanvasEdit: null } : {}) });
+      },
+      setConditionCanvasEdit: (target) => {
+        if (!target) {
+          if (get().conditionCanvasEdit) set({ conditionCanvasEdit: null });
+          return;
+        }
+        const widget = get().dashboardConfig?.widgets.find(w => w.id === target.widgetId);
+        if (!widget) return;
+        const seed = seedPositionOverride(widget, findConditionOverrides(widget.conditionalStylingConfigs, target.ruleId, target.caseId));
+        if (Object.keys(seed).length > 0) get().updateConditionOverrides(target.widgetId, target.ruleId, target.caseId, seed);
+        set({ conditionCanvasEdit: target, conditionPreview: target });
+      },
+      updateConditionOverrides: (widgetId, ruleId, caseId, patch) => {
+        get().pushUndoSnapshot(`condover:${widgetId}:${ruleId}:${caseId ?? ''}`);
+        set((state) => ({
+          dashboardConfig: state.dashboardConfig
+            ? {
+              ...state.dashboardConfig,
+              widgets: state.dashboardConfig.widgets.map((w) =>
+                w.id === widgetId ? { ...w, conditionalStylingConfigs: patchConditionOverrides(w.conditionalStylingConfigs, ruleId, caseId, patch) } : w
+              ),
+            }
+            : null,
+        }));
+        get()._triggerSave();
       },
       registerWidgetStartHidden: (widgetId, startHidden) => {
         const cur = get().widgetStartHidden;
@@ -1509,7 +1582,7 @@ export const useDashboardStore = create<DashboardState>()(
         set((state) => {
           if (!state.dashboardConfig) return state;
           const groupToResize = state.dashboardConfig.widgets.find((w) => w.id === groupId);
-          if (!groupToResize || (groupToResize.type !== 'group' && groupToResize.type !== 'flip-widget')) return state;
+          if (!groupToResize || !isContainerWidgetType(groupToResize.type)) return state;
 
           // Scale from the drag-start baseline when provided — computing from
           // the current (already-rounded) state every tick compounds rounding
@@ -1547,7 +1620,7 @@ export const useDashboardStore = create<DashboardState>()(
         set((state) => {
           if (!state.dashboardConfig) return state;
           const group = state.dashboardConfig.widgets.find(w => w.id === groupId);
-          if (!group || (group.type !== 'group' && group.type !== 'flip-widget')) return state;
+          if (!group || !isContainerWidgetType(group.type)) return state;
           // Direct children only; their x/y are relative to the group origin.
           const children = state.dashboardConfig.widgets.filter(w => w.groupId === groupId);
           if (children.length === 0) return state;
@@ -1613,7 +1686,7 @@ export const useDashboardStore = create<DashboardState>()(
       },
       exitEditMode: () => {
         get().flushSave(); // Flush any pending changes before exiting.
-        set({ isEditing: false, isAppFullScreenMode: true, editingGroupId: null, hiddenWidgetIds: new Set() });
+        set({ isEditing: false, isAppFullScreenMode: true, editingGroupId: null, hiddenWidgetIds: new Set(), conditionCanvasEdit: null, conditionPreview: null });
       },
       enterGroupEditMode: (groupId) => {
         const state = get();
@@ -1643,12 +1716,20 @@ export const useDashboardStore = create<DashboardState>()(
             ? groupWidget.views.map((v, i) => v.title || `View ${i + 1}`)
             : ['Front', 'Back'])
           : null;
+        // A collection's template binds to `collection:<id>:record`; keep the
+        // source config around while the mock editor hides the container. A
+        // group opened from INSIDE that template keeps the context.
+        const editingCollection = groupWidget?.type === 'collection-widget'
+          ? { widgetId: groupWidget.id, haConnectionId: groupWidget.haConnectionId, config: groupWidget.collectionConfig || { source: {} } }
+          : (nestedEditorStack.length ? state.editingCollection : null);
         set({
           isEditing: true,
           isAppFullScreenMode: false,
           editingGroupId: groupId,
           editingGroupType: groupWidget?.type || null,
           editingGroupViewTitles: viewTitles,
+          editingCollection,
+          collectionPreviewIndex: groupWidget?.type === 'collection-widget' ? 0 : state.collectionPreviewIndex,
           nestedEditorStack,
           selectedWidgetIds: initialSelection,
           hiddenWidgetIds: new Set(),
@@ -1657,7 +1738,7 @@ export const useDashboardStore = create<DashboardState>()(
         });
       },
       exitGroupEditMode: (saveChanges = true) => {
-        set({ editingGroupId: null, editingGroupType: null, editingGroupViewTitles: null, nestedEditorStack: [], selectedWidgetIds: [] });
+        set({ editingGroupId: null, editingGroupType: null, editingGroupViewTitles: null, editingCollection: null, collectionPreviewIndex: 0, nestedEditorStack: [], selectedWidgetIds: [] });
         if (saveChanges) get()._triggerSave();
       },
       setEditingFlipSide: (side) => set({ editingFlipSide: side }),
@@ -1834,12 +1915,12 @@ export const useDashboardStore = create<DashboardState>()(
           });
 
           const newWidgetsForTarget = allWidgetsToCopy.map(originalWidget => {
-            const newWidget: WidgetConfig = JSON.parse(JSON.stringify(originalWidget));
+            const newWidget: WidgetConfig = remapCollectionRefs(JSON.parse(JSON.stringify(originalWidget)), idMap);
             newWidget.id = idMap.get(originalWidget.id)!;
             if (newWidget.groupId && idMap.has(newWidget.groupId)) {
               newWidget.groupId = idMap.get(newWidget.groupId);
             }
-            if ((newWidget.type === 'group' || newWidget.type === 'flip-widget')) {
+            if (isContainerWidgetType(newWidget.type)) {
               if (newWidget.childWidgetIds) {
                 newWidget.childWidgetIds = newWidget.childWidgetIds
                   .map(childId => idMap.get(childId))

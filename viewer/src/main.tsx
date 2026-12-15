@@ -11,9 +11,11 @@ import type { HassLike, PanelInfo } from './hass';
 import cssText from './viewer.css?inline';
 
 // EXACT copy of the font link in src/app/layout.tsx — keep in sync, every
-// family a widget can select must load here too (v0.1 dropped Bitcount Prop
-// Single, which is the digital-clock display font).
-const FONT_HREF = 'https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&family=Lato:wght@300;400;700&family=Open+Sans:wght@300;400;500;600;700&family=Comforter&family=Inter:wght@100;200;300;400;500;600;700;800;900&family=Lacquer&family=Limelight&family=Notable&family=Orbitron:wght@400;500;600;700;800;900&family=Permanent+Marker&family=Source+Code+Pro:wght@200;300;400;500;600;700;900&family=Monofett&family=Saira+Stencil+One&family=Syncopate:wght@400;700&family=Noto+Color+Emoji&family=Bitcount+Prop+Single:wght@100..900&display=swap';
+// built-in family a widget can select must load here too (v0.1 dropped
+// Bitcount Prop Single, which is the digital-clock display font). Italic
+// faces are included for the families that have them, so an Italic text
+// style uses the real face. A user's own fonts arrive as dashboard.fonts.
+const FONT_HREF = 'https://fonts.googleapis.com/css2?family=Roboto:ital,wght@0,300;0,400;0,500;0,700;1,300;1,400;1,500;1,700&family=Lato:ital,wght@0,300;0,400;0,700;1,300;1,400;1,700&family=Open+Sans:ital,wght@0,300..800;1,300..800&family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&family=Montserrat:ital,wght@0,100..900;1,100..900&family=Source+Code+Pro:ital,wght@0,200..900;1,200..900&family=Comforter&family=Lacquer&family=Limelight&family=Notable&family=Orbitron:wght@400..900&family=Permanent+Marker&family=Monofett&family=Saira+Stencil+One&family=Syncopate:wght@400;700&family=Noto+Color+Emoji&family=Bitcount+Prop+Single:wght@100..900&display=swap';
 
 const injectFonts = () => {
   if (document.querySelector('link[data-dashable-fonts]')) return;

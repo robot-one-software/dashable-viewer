@@ -848,6 +848,62 @@ export function applyUniversalOverrides<W extends Record<string, unknown>>(widge
   return (out as W) ?? widget;
 }
 
+// ---------------------------------------------------------------------------
+// Canvas editing of a position override ("Adjust on canvas" in the panel): the
+// canvas drags and resizes the box a rule or case puts the widget in, and the
+// result is written to that rule or case rather than to the widget.
+
+export const POSITION_OVERRIDE_KEYS = ['x', 'y', 'width', 'height', 'rotation'] as const;
+export type PositionOverride = Partial<Pick<ConditionOverrides, 'x' | 'y' | 'width' | 'height' | 'rotation'>>;
+
+interface PositionedBox { x: number; y: number; width: number; height: number; rotation?: number }
+
+/** The overrides of one rule, or of one of its cases; null when there is no such rule or case. */
+export function findConditionOverrides(rules: ConditionConfig[] | undefined | null, ruleId: string, caseId?: string): ConditionOverrides | null {
+  const rule = (rules || []).find(r => r.id === ruleId);
+  if (!rule) return null;
+  if (caseId) {
+    const c = (rule.cases || []).find(k => k.id === caseId);
+    return c ? (c.overrides || {}) : null;
+  }
+  return ruleOverrides(rule);
+}
+
+/** `rules` with `patch` merged into that rule's (or that case's) overrides. Unknown ids leave the list as it is. */
+export function patchConditionOverrides(rules: ConditionConfig[] | undefined | null, ruleId: string, caseId: string | undefined, patch: Partial<ConditionOverrides>): ConditionConfig[] {
+  return (rules || []).map(r => {
+    if (r.id !== ruleId) return r;
+    if (caseId) return { ...r, cases: (r.cases || []).map(c => c.id === caseId ? { ...c, overrides: { ...(c.overrides || {}), ...patch } } : c) };
+    return { ...r, ...patch };
+  });
+}
+
+/** What a canvas edit must first write so the widget does not jump when the
+ * override takes over: whichever of x, y, width and height the override leaves
+ * empty, taken from the widget. Empty when the override already has all four. */
+export function seedPositionOverride(widget: PositionedBox, overrides: ConditionOverrides | null): PositionOverride {
+  const out: PositionOverride = {};
+  for (const k of ['x', 'y', 'width', 'height'] as const) {
+    if (overrides?.[k] == null) out[k] = widget[k];
+  }
+  return out;
+}
+
+/** The widget's box as the override shows it: x, y, width, height and rotation
+ * from the override where set, the widget's own otherwise. The same object when
+ * the override sets none of them. */
+export function positionWithOverride<W extends PositionedBox>(widget: W, overrides: ConditionOverrides | null): W {
+  if (!overrides) return widget;
+  let out: W | null = null;
+  for (const k of POSITION_OVERRIDE_KEYS) {
+    const v = overrides[k];
+    if (v == null) continue;
+    if (!out) out = { ...widget };
+    (out as Record<string, unknown>)[k] = v;
+  }
+  return out ?? widget;
+}
+
 /** Does any rule (or case) carry a "show widget" override? Such rules own the
  * widget's visibility: it is hidden unless one of them matches. */
 export const conditionsHaveShowRules = (rules: ConditionConfig[] | undefined | null): boolean =>

@@ -42,6 +42,7 @@ import { InsightGraphWidget } from './InsightGraphWidget';
 import { MultiWidgetFilterWidget } from './MultiWidgetFilterWidget';
 import { WebSnippetWidget } from './WebSnippetWidget';
 import { FlipWidget } from './FlipWidget';
+import { CollectionWidget } from './CollectionWidget';
 import { HaHistoryLineChartWidget } from './HaHistoryLineChartWidget';
 import { ButtonWidget } from './ButtonWidget';
 import { CountdownWidget } from './CountdownWidget';
@@ -470,6 +471,13 @@ const GroupWidgetContainerComponent: React.FC<GroupWidgetContainerProps> = ({
               case 'web-snippet': return <WebSnippetWidget key={key} {...commonProps} />;
               case 'flip-widget':
                 return <FlipWidget
+                  key={key}
+                  {...commonProps}
+                  {...groupContainerSpecificProps}
+                  callService={callService}
+                />;
+              case 'collection-widget':
+                return <CollectionWidget
                   key={key}
                   {...commonProps}
                   {...groupContainerSpecificProps}

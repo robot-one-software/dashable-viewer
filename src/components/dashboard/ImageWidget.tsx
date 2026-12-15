@@ -16,7 +16,11 @@ import { resolveMediaRef } from '@/lib/mediaDevicePairs';
 import { useHomeAssistant } from '@/hooks/useHomeAssistant';
 import { getNestedValueFromPath, DEFAULT_IMAGE_OPACITY, DEFAULT_IMAGE_SCALE, DEFAULT_ANIMATION_TYPE, DEFAULT_ANIMATION_DURATION, DEFAULT_ROTATION_SPEED } from './widget-properties/properties-constants';
 import { useProcessedImage, type ImageProcessSettings } from '@/lib/chromaKey';
-import { getHttpBaseUrl, getImageUrlFromAttribute, isSameLivePicture, withLiveFrame } from '@/lib/haImageUrl';
+import { getHttpBaseUrl, getImageUrlFromAttribute, isSameLivePicture } from '@/lib/haImageUrl';
+import {
+  resolveStaticImageUrl, resolveEntityImageUrl, resolveFallbackImageUrl, pickImageSource,
+  imageGradientMask, missingImageBehavior,
+} from '@/lib/imageSource';
 import { useSceneLook } from './effects/SceneLightingLayer';
 import { useTweenedLook, sceneFilterId, SceneLightingFilterDefs } from './effects/SceneLightingFilter';
 import { sceneTransitionMs, type SceneLightingOverride } from '@/lib/sceneLighting';
@@ -37,6 +41,8 @@ interface ImageWidgetProps {
 type OriginalWidgetStateType = { x: number; y: number; width: number; height: number; };
 
 const MIN_PREVIEW_HEIGHT_EDIT_MODE = 30;
+/** How long an entity-bound source may have no URL before the fallback shows. */
+const FALLBACK_GRACE_MS = 400;
 
 const getInAnimationClass = (type: string | undefined): string => {
   switch (type) {
@@ -67,8 +73,19 @@ export const ImageWidget: React.FC<ImageWidgetProps> = ({
   widget, isEditing, isDimmed, entities: primaryConnectionEntities, haBaseUrlProp: primaryHaBaseUrlProp,
   onMouseDown, callService, onInitiateNavigation,
 }) => {
-  const [displayImages, setDisplayImages] = useState<{ src: string, key: number, animation: string }[]>([]);
+  // `origin` is the source URL an entry was loaded from (the processed object
+  // URL may differ), so a load error can mark the right source as broken.
+  const [displayImages, setDisplayImages] = useState<{ src: string, key: number, animation: string, origin: string }[]>([]);
   const lastImageUrlRef = useRef<string | null>(null);
+  // Source URLs whose picture failed to load. Cleared when the sources change.
+  const [failedSources, setFailedSources] = useState<ReadonlySet<string>>(() => new Set());
+  const markFailed = useCallback((url: string | undefined) => {
+    if (!url) return;
+    setFailedSources(prev => prev.has(url) ? prev : new Set(prev).add(url));
+  }, []);
+  useEffect(() => {
+    setFailedSources(prev => prev.size ? new Set() : prev);
+  }, [widget.entityId, widget.imageAttribute, widget.imageFallbackEntityId, widget.imageFallbackAttribute]);
 
   const { dashboardConfig, updateWidget: updateTargetWidget } = useDashboardStore();
   const [toggledWidgetOriginalStates, setToggledWidgetOriginalStates] = useState<Record<string, OriginalWidgetStateType>>({});
@@ -92,7 +109,7 @@ export const ImageWidget: React.FC<ImageWidgetProps> = ({
   }, [widget.haConnectionId, definedHaConfigs, primaryHaBaseUrlProp, activeConnectionDetails]);
 
   const conditionOverrides = useConditionOverrides(widget, effectiveEntities);
-  const { finalImageUrl, computedStyles, transitionDuration, transitionType } = useMemo(() => {
+  const { finalImageUrl, fallbackImageUrl, computedStyles, transitionDuration, transitionType } = useMemo(() => {
     const defaults = {
       shouldHide: false,
       rotation: widget.rotation ?? 0,
@@ -115,32 +132,16 @@ export const ImageWidget: React.FC<ImageWidgetProps> = ({
 
     if (widget.entityId) {
       // Resolve a `pair:<id>` virtual device to its active entity so artwork
-      // follows the live source.
+      // follows the live source. The helper prefers entity_picture_local and
+      // live-tags `image.` entities (see src/lib/imageSource.ts).
       const entity = resolveMediaRef(widget.entityId, effectiveEntities, mediaPairs)?.entity ?? null;
-      const path = urlSource || 'state'; // Default to state if attribute is not specified
-      let attributeValue = entity ? getNestedValueFromPath(entity, path) : null;
-      // Prefer HA's proxied art path so Music Assistant artwork (which sets
-      // entity_picture to its add-on server or an external CDN) still loads.
-      if (entity && /entity_picture$/.test(path) && entity.attributes?.entity_picture_local) {
-        attributeValue = entity.attributes.entity_picture_local;
-      }
-      // `image.` entities keep the same URL between redraws (HA rotates the
-      // token every few minutes); their state is the redraw time, so tag the
-      // URL with it or the picture would only refresh when the token does.
-      imageUrl = withLiveFrame(getImageUrlFromAttribute(attributeValue, effectiveHttpHaBaseUrl), entity);
+      imageUrl = resolveEntityImageUrl(entity, urlSource || 'state', effectiveHttpHaBaseUrl);
     } else if (urlSource) {
       // Source is a static URL if no entity is selected
-      const staticUrl = urlSource.trim();
-      if (staticUrl.startsWith('http://') || staticUrl.startsWith('https://')) {
-        imageUrl = staticUrl;
-      } else if (staticUrl.startsWith('/')) {
-        imageUrl = effectiveHttpHaBaseUrl ? `${effectiveHttpHaBaseUrl}${staticUrl}` : null;
-      } else if (staticUrl.includes('.')) {
-        imageUrl = `https://${staticUrl}`;
-      } else {
-        imageUrl = null;
-      }
+      imageUrl = resolveStaticImageUrl(urlSource, effectiveHttpHaBaseUrl);
     }
+    // Second source: shown when the main one has no URL or fails to load.
+    const fallbackUrl = resolveFallbackImageUrl(widget, effectiveEntities, effectiveHttpHaBaseUrl);
 
     let appliedImageUrl = imageUrl;
     let appliedTransitionType = 'fade';
@@ -187,6 +188,7 @@ export const ImageWidget: React.FC<ImageWidgetProps> = ({
     }
     return {
       finalImageUrl: appliedImageUrl,
+      fallbackImageUrl: fallbackUrl,
       transitionType: appliedTransitionType,
       transitionDuration: appliedTransitionDuration,
       computedStyles: computedResult,
@@ -214,7 +216,24 @@ export const ImageWidget: React.FC<ImageWidgetProps> = ({
     widget.imageChromaKeyEnabled, widget.imageChromaKeyColor, widget.imageChromaKeyTolerance, widget.imageChromaKeySoftness,
     widget.imageCropTop, widget.imageCropRight, widget.imageCropBottom, widget.imageCropLeft,
   ]);
-  const displayUrl = useProcessedImage(finalImageUrl, processSettings);
+  // Main picture unless it is missing or broken, then the fallback. An
+  // entity-bound source with no URL waits a moment before falling back: on
+  // load (and when a collection face mounts) the entity arrives a tick after
+  // the widget, and showing the fallback for that tick would flash it and
+  // cross-fade to the real picture every time. A broken picture falls back
+  // at once.
+  const primaryMissing = !!widget.entityId && finalImageUrl === null;
+  const [fallbackArmed, setFallbackArmed] = useState(false);
+  useEffect(() => {
+    if (!primaryMissing) { setFallbackArmed(false); return; }
+    const t = setTimeout(() => setFallbackArmed(true), FALLBACK_GRACE_MS);
+    return () => clearTimeout(t);
+  }, [primaryMissing]);
+  const chosen = pickImageSource(finalImageUrl, primaryMissing && !fallbackArmed ? null : fallbackImageUrl, failedSources);
+  const chosenUrlRef = useRef<string | null>(null);
+  chosenUrlRef.current = chosen.url;
+  const missingBehavior = missingImageBehavior(widget);
+  const displayUrl = useProcessedImage(chosen.url, processSettings);
 
   // Pending transition timers. Two rapid URL changes used to race: each
   // removal timer kept only ITS OWN image, so the first deleted the second's
@@ -224,6 +243,15 @@ export const ImageWidget: React.FC<ImageWidgetProps> = ({
   const latestImageKeyRef = useRef<number>(0);
   useEffect(() => () => { transitionTimersRef.current.forEach(clearTimeout); }, []);
 
+  // A picture that failed never showed, so drop it and forget it as the
+  // "last" URL: the fallback (or the next picture) then appears at once
+  // instead of cross-fading from a blank frame.
+  useEffect(() => {
+    if (failedSources.size === 0) return;
+    setDisplayImages(prev => prev.some(img => failedSources.has(img.origin)) ? prev.filter(img => !failedSources.has(img.origin)) : prev);
+    if (lastImageUrlRef.current && failedSources.has(lastImageUrlRef.current)) lastImageUrlRef.current = null;
+  }, [failedSources]);
+
   useEffect(() => {
     if (displayUrl === undefined) return; // keying in flight — hold the current frame
     const finalImageUrl = displayUrl; // keyed (or passthrough) frame drives transitions
@@ -231,19 +259,30 @@ export const ImageWidget: React.FC<ImageWidgetProps> = ({
       // Same live picture, next frame: update the src in place. The browser
       // keeps showing the old frame until the new one has loaded, so this is
       // flicker-free, and a fade per frame would smear fast-moving meters.
+      const origin = chosenUrlRef.current ?? finalImageUrl;
       lastImageUrlRef.current = finalImageUrl;
       setDisplayImages(prev => prev.length === 0
-        ? [{ src: finalImageUrl, key: Date.now(), animation: '' }]
-        : prev.map(img => ({ ...img, src: finalImageUrl })));
+        ? [{ src: finalImageUrl, key: Date.now(), animation: '', origin }]
+        : prev.map(img => ({ ...img, src: finalImageUrl, origin })));
       return;
     }
     if (finalImageUrl && finalImageUrl !== lastImageUrlRef.current) {
+      const origin = chosenUrlRef.current ?? finalImageUrl;
       // Cancel any in-flight transition before starting a new one.
       transitionTimersRef.current.forEach(clearTimeout);
       transitionTimersRef.current = [];
       const newKey = Date.now() + Math.random();
       latestImageKeyRef.current = newKey;
       const duration = transitionDuration || 500;
+
+      if (lastImageUrlRef.current === null) {
+        // First picture: show it at once. There is nothing to cross-fade
+        // from, and a fade here only delays the picture (and left a hole
+        // when a collection face carrying an image was mounted mid-scroll).
+        setDisplayImages([{ src: finalImageUrl, key: newKey, animation: '', origin }]);
+        lastImageUrlRef.current = finalImageUrl;
+        return;
+      }
 
       // Set animation for outgoing image
       setDisplayImages(prevImages => prevImages.map(img => ({ ...img, animation: getOutAnimationClass(transitionType) })));
@@ -252,7 +291,7 @@ export const ImageWidget: React.FC<ImageWidgetProps> = ({
       transitionTimersRef.current.push(setTimeout(() => {
         setDisplayImages(prevImages => [
           ...prevImages,
-          { src: finalImageUrl, key: newKey, animation: getInAnimationClass(transitionType) }
+          { src: finalImageUrl, key: newKey, animation: getInAnimationClass(transitionType), origin }
         ]);
       }, 20)); // Small delay to ensure CSS transition triggers
 
@@ -265,7 +304,9 @@ export const ImageWidget: React.FC<ImageWidgetProps> = ({
 
       lastImageUrlRef.current = finalImageUrl;
     } else if (!finalImageUrl && lastImageUrlRef.current) {
-      // Handle case where image should be removed
+      // No picture any more. "Keep the last image" holds what is on screen
+      // (and the URL, so the same picture coming back does not re-fade).
+      if (missingBehavior === 'keep-last') return;
       transitionTimersRef.current.forEach(clearTimeout);
       transitionTimersRef.current = [];
       setDisplayImages([]);
@@ -274,10 +315,10 @@ export const ImageWidget: React.FC<ImageWidgetProps> = ({
       // Self-heal: if a cancelled/raced transition settled with nothing on
       // screen, restore the current image without a transition.
       setDisplayImages(prev => prev.length === 0
-        ? [{ src: finalImageUrl, key: Date.now(), animation: '' }]
+        ? [{ src: finalImageUrl, key: Date.now(), animation: '', origin: chosenUrlRef.current ?? finalImageUrl }]
         : prev);
     }
-  }, [displayUrl, transitionType, transitionDuration]);
+  }, [displayUrl, transitionType, transitionDuration, missingBehavior]);
 
 
   const handleClick = useCallback(async (e: React.MouseEvent<HTMLDivElement>) => {
@@ -345,8 +386,10 @@ export const ImageWidget: React.FC<ImageWidgetProps> = ({
     if (widget.entityId && !widget.imageAttribute && !isDimmed) message = 'Select image attribute or use state';
     else if (!widget.entityId && !widget.imageAttribute && !isDimmed) message = 'Select entity or provide static URL';
     else if (!finalImageUrl && (widget.entityId || widget.imageAttribute) && !isDimmed) message = 'No image URL found/configured';
+    else if (!chosen.url && failedSources.size > 0 && !isDimmed) message = 'Image failed to load';
 
-    const { imageGradientEnabled, imageGradientDirection, imageOpacity, imageScale } = widget;
+    const { imageOpacity, imageScale } = widget;
+    const gradientMask = imageGradientMask(widget);
 
     const imageContainerStyle: React.CSSProperties = {
       width: '100%',
@@ -355,8 +398,8 @@ export const ImageWidget: React.FC<ImageWidgetProps> = ({
       transform: `scale(${(imageScale ?? DEFAULT_IMAGE_SCALE) / 100})`,
       transition: 'transform 0.2s ease-out, opacity 0.2s ease-out',
       borderRadius: `${widget.imageBorderRadiusTopLeft ?? 0}px ${widget.imageBorderRadiusTopRight ?? 0}px ${widget.imageBorderRadiusBottomRight ?? 0}px ${widget.imageBorderRadiusBottomLeft ?? 0}px`,
-      maskImage: imageGradientEnabled ? `linear-gradient(${imageGradientDirection}, black 50%, transparent 100%)` : 'none',
-      WebkitMaskImage: imageGradientEnabled ? `linear-gradient(${imageGradientDirection}, black 50%, transparent 100%)` : 'none',
+      maskImage: gradientMask ?? 'none',
+      WebkitMaskImage: gradientMask ?? 'none',
       filter: sceneFilter ? `url(#${sceneFilter})` : undefined,
     };
 
@@ -364,7 +407,21 @@ export const ImageWidget: React.FC<ImageWidgetProps> = ({
       width: '100%',
       height: '100%',
       objectFit: widget.imageFit || 'cover',
+      objectPosition: widget.imagePosition || 'center',
     };
+
+    // With nothing to show: the editor always says why; live mode shows a
+    // placeholder only when asked to, otherwise the widget is transparent.
+    const emptyState = isEditing ? (
+      <div className="w-full h-full flex flex-col items-center justify-center text-muted-foreground bg-muted/30 p-2">
+        <ImageIcon className="w-1/4 h-1/4 mb-1 opacity-50" />
+        <p className="text-xs text-center">{message}</p>
+      </div>
+    ) : missingBehavior === 'placeholder' ? (
+      <div className="w-full h-full flex items-center justify-center text-muted-foreground bg-muted/30">
+        <ImageIcon className="w-1/4 h-1/4 opacity-50" />
+      </div>
+    ) : null;
 
     const imageContainerClasses = cn(
       "w-full h-full overflow-hidden relative flex items-center justify-center",
@@ -399,6 +456,7 @@ export const ImageWidget: React.FC<ImageWidgetProps> = ({
                   className={cn("absolute inset-0", image.animation)}
                   style={{ ...imageStyle, '--image-transition-duration': `${transitionDuration || 500}ms` } as React.CSSProperties}
                   muted autoPlay loop playsInline preload="auto"
+                  onError={() => markFailed(image.origin)}
                   onDragStart={(e) => e.preventDefault()}
                 />
               ) : (
@@ -408,16 +466,12 @@ export const ImageWidget: React.FC<ImageWidgetProps> = ({
                   data-ai-hint="photo"
                   className={cn("absolute inset-0", image.animation)}
                   style={{ ...imageStyle, '--image-transition-duration': `${transitionDuration || 500}ms` } as React.CSSProperties}
+                  onError={() => markFailed(image.origin)}
                   onDragStart={(e) => e.preventDefault()} // Fix for native browser drag
                 />
               )
             ))
-          ) : (
-            <div className="w-full h-full flex flex-col items-center justify-center text-muted-foreground bg-muted/30 p-2">
-              <ImageIcon className="w-1/4 h-1/4 mb-1 opacity-50" />
-              <p className="text-xs text-center">{message}</p>
-            </div>
-          )}
+          ) : emptyState}
         </div>
         {sceneLook && sceneFilter && <SceneLightingFilterDefs id={sceneFilter} look={sceneLook} />}
       </div>

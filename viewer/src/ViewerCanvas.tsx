@@ -10,6 +10,7 @@ import type { DashboardConfig, WidgetConfig } from '@/types/dashboard';
 import { useDashboardPagesStore } from '@/stores/dashboardPagesStore';
 import { useMediaPairsStore } from '@/stores/mediaPairsStore';
 import { VirtualDeviceEntitySync } from '@/components/dashboard/VirtualDeviceEntitySync';
+import { CollectionEntitySync } from '@/components/dashboard/CollectionEntitySync';
 import { WidgetRenderer } from '@/components/dashboard/WidgetRenderer';
 import { ConditionalVisibilityManager } from '@/components/dashboard/ConditionalVisibilityManager';
 import { ConditionalNavManager } from '@/components/dashboard/ConditionalNavManager';
@@ -102,6 +103,7 @@ export const ViewerCanvas: React.FC<ViewerCanvasProps> = ({ dashboardConfig, cal
       {/* Animated background effect: inside the canvas, above the solid
           background colour, behind every widget. */}
       <VirtualDeviceEntitySync />
+      <CollectionEntitySync widgets={widgets} />
       <BackgroundEffectLayer config={resolveBackgroundEffect(dashboardConfig, entities)} uid="dashbg" />
       <DashboardSceneLighting config={dashboardConfig.sceneLighting} entities={entities} placement="behind" />
       {/* Headless: computes dashboard-level hide/transparency overrides into

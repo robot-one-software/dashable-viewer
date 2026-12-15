@@ -1,3 +1,31 @@
+# 0.15.0
+
+- **New: Collection widget.** Lays out the records of a JSON array (a feed
+  sensor's attribute, a REST or template sensor, a Dashable list) with any
+  widgets as the template, then rotates, slides or tickers through them, or
+  shows them as a grid or feed. Each record publishes as a
+  `collection:<id>:record` entity so the template's widgets bind to it like
+  any other. Slide and grid styles, navigation arrows and dots, placeholders
+  while a record is missing, and starter layouts. The next page is mounted
+  hidden so its pictures are loaded before it slides in, and the outgoing
+  page keeps its pictures as it leaves.
+- **New: Image widget fallbacks.** A second source (a static URL or another
+  entity attribute) is shown when the first has no picture or fails to load;
+  a choice of what to show when neither has one (nothing, the last picture,
+  or a placeholder); the opacity gradient gains direction, shape, start, end
+  and end-opacity controls; and an image position for contain and cover.
+- **New: your own Google Fonts.** A dashboard carries the fonts its widgets
+  use from the account's font library (Settings → Fonts in the app), so a
+  panel renders them without any setup here.
+- **New: text style.** Italic, line height, letter spacing, case and
+  decoration on Entity Value, Label, Button, Countdown, Announce, Historical
+  Ticker and Entity Table, also as conditional overrides and in style
+  templates. The built-in fonts load their true italic faces, and Montserrat
+  now loads.
+- **Fix: a condition's position override** edited on the app canvas is
+  honoured as stored, and containers (groups, flip widgets, collections) are
+  recognised wherever a widget's parent matters.
+
 # 0.14.0
 
 - **New: one conditional styling engine.** Rules can hold several clauses

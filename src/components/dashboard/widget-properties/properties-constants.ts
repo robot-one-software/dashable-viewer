@@ -13,32 +13,11 @@ import { AlignCenter, AlignLeft, AlignRight, AlignVerticalJustifyStart, AlignVer
 import { format } from 'date-fns';
 import { resolveTimeValue, sourceUnitHint, timeUnitAbbr, parseDuration, parseInstant, formatDurationCompact } from '@/lib/timeValue';
 import { evaluateCondition as evaluateConditionImpl, readEntityPath } from '@/lib/conditions';
+import { BUILT_IN_FONT_OPTIONS } from '@/lib/userFonts';
 
-export const FONT_OPTIONS = [
-  { value: 'Inter', label: 'Inter (Sans-Serif)' },
-  { value: 'Roboto', label: 'Roboto (Sans-Serif)' },
-  { value: 'Open Sans', label: 'Open Sans (Sans-Serif)' },
-  { value: 'Lato', label: 'Lato (Sans-Serif)' },
-  { value: 'Source Code Pro', label: 'Source Code Pro (Monospace)' },
-  { value: 'Bitcount Prop Single', label: 'Bitcount Prop Single (Display)' },
-  { value: 'Arial', label: 'Arial (Sans-Serif)' },
-  { value: 'Verdana', label: 'Verdana (Sans-Serif)' },
-  { value: 'Georgia', label: 'Georgia (Serif)' },
-  { value: 'Times New Roman', label: 'Times New Roman (Serif)' },
-  { value: 'Courier New', label: 'Courier New (Monospace)' },
-  { value: 'Limelight', label: 'Limelight (Display)' },
-  { value: 'Comforter', label: 'Comforter (Handwriting)' },
-  { value: 'Notable', label: 'Notable (Display)' },
-  { value: 'Lacquer', label: 'Lacquer (Display)' },
-  { value: 'Permanent Marker', label: 'Permanent Marker (Handwriting)' },
-  { value: 'Orbitron', label: 'Orbitron (Display/Sci-Fi)' },
-  { value: 'Montserrat', label: 'Montserrat (Modern Sans-Serif)' },
-  { value: 'Monofett', label: 'Monofett (Display)' },
-  { value: 'Saira Stencil One', label: 'Saira Stencil One (Display)' },
-  { value: 'Syncopate', label: 'Syncopate (Display)' },
-  { value: 'Noto Color Emoji', label: 'Noto Color Emoji' },
-  { value: 'Bitcount Prop Single:wght@100..900', label: 'Bitcount Prop Single' },
-];
+// The built-in families. Pickers add the user's own Google Fonts library on
+// top through useFontOptions(); see src/lib/userFonts.ts.
+export const FONT_OPTIONS = BUILT_IN_FONT_OPTIONS;
 
 export const FONT_WEIGHT_OPTIONS = [
   { value: '100', label: 'Thin (100)' },
@@ -658,6 +637,19 @@ export const DEFAULT_FLIP_WIDGET_CONFIG: Omit<WidgetConfig, 'id'> = {
 
 
 
+export const DEFAULT_COLLECTION_WIDGET_CONFIG: Omit<WidgetConfig, 'id'> = {
+  type: 'collection-widget',
+  x: 10, y: 10, width: 420, height: 240,
+  childWidgetIds: [],
+  transparentBackground: true,
+  noBorder: false,
+  collectionConfig: {
+    source: {},
+    transform: {},
+    display: { style: 'rotate', displayDurationMs: 8000, transitionDurationMs: 600, transition: 'fade', pauseOnHover: true },
+  },
+};
+
 export const DEFAULT_SMART_GROUP_CONFIG: Omit<WidgetConfig, 'id'> = {
   type: 'smart-group-widget',
   x: 10, y: 10, width: 300, height: 300,
@@ -737,6 +729,7 @@ export const WIDGET_TEMPLATES: Record<string, Omit<WidgetConfig, 'id'>> = {
   'color-picker-widget': DEFAULT_COLOR_PICKER_WIDGET_CONFIG,
   'insight-graph-widget': DEFAULT_INSIGHT_GRAPH_WIDGET_CONFIG,
   'flip-widget': DEFAULT_FLIP_WIDGET_CONFIG,
+  'collection-widget': DEFAULT_COLLECTION_WIDGET_CONFIG,
   'smart-group-widget': DEFAULT_SMART_GROUP_CONFIG,
 };
 
