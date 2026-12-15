@@ -1,3 +1,13 @@
+# 0.15.1
+
+- **Fix: collection images flickered in the panel.** Every Home Assistant
+  state change hands the panel a full state map, and the entity store
+  replaced its record with it, dropping the collection record entities
+  Dashable publishes itself for one render; widgets bound to a record
+  cleared and redrew. The store now keeps those entities across a refresh,
+  and an entity Home Assistant has not changed keeps its object, so widgets
+  no longer re-render on unrelated state changes.
+
 # 0.15.0
 
 - **New: Collection widget.** Lays out the records of a JSON array (a feed

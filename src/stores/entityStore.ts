@@ -2,6 +2,13 @@
 import { create } from 'zustand';
 import type { DisplayEntity } from '@/types/home-assistant';
 
+/** Entities Dashable publishes itself (virtual media devices, collection
+ * records). A full-state refresh from HA never carries them, so they are kept
+ * across one; without this every HA state change in the panel dropped them
+ * for a render and the widgets bound to them (collection images) flickered. */
+export const SYNTHETIC_ENTITY_PREFIXES = ['pair:', 'collection:'] as const;
+export const isSyntheticEntityId = (id: string): boolean => SYNTHETIC_ENTITY_PREFIXES.some(p => id.startsWith(p));
+
 interface EntityState {
   entitiesByConnection: Map<string, Record<string, DisplayEntity>>; // Keyed by connectionId
 
@@ -27,14 +34,14 @@ export const useEntityStore = create<EntityState>((set, get) => ({
 
   setEntitiesForConnection: (connectionId, newEntities) => set((state) => {
     const newMap = new Map(state.entitiesByConnection);
-    // Preserve synthetic virtual-device entities (`pair:<id>`, maintained by
-    // VirtualDeviceEntitySync) across full-state refreshes, which otherwise
-    // replace the whole record and momentarily drop them.
+    // Preserve the synthetic entities (`pair:<id>` from VirtualDeviceEntitySync,
+    // `collection:<id>:…` from CollectionEntitySync) across full-state
+    // refreshes, which otherwise replace the whole record and drop them.
     const prev = state.entitiesByConnection.get(connectionId);
     let merged = newEntities;
     if (prev) {
       for (const id of Object.keys(prev)) {
-        if (id.startsWith('pair:') && !(id in newEntities)) {
+        if (isSyntheticEntityId(id) && !(id in newEntities)) {
           if (merged === newEntities) merged = { ...newEntities };
           merged[id] = prev[id];
         }

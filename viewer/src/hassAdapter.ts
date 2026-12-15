@@ -16,6 +16,11 @@ export const VIEWER_CONNECTION_ID = 'local-ha';
 
 let seeded = false;
 let currentHass: HassLike | undefined;
+// HA replaces a state object only when that entity changes, so an unchanged
+// reference can keep its DisplayEntity: widgets bound to it then do not
+// re-render on every unrelated state change.
+let lastStates: Record<string, any> = {};
+let lastRecord: Record<string, DisplayEntity> = {};
 const activeSubscriptions = new Set<() => void>();
 
 // WebRTC camera widgets talk to HA through two low-level surfaces of the
@@ -209,8 +214,11 @@ export const applyHass = (hass: HassLike): void => {
   configureForecastFetcher();
   const record: Record<string, DisplayEntity> = {};
   for (const key of Object.keys(hass.states)) {
-    record[key] = toDisplayEntity(hass.states[key]);
+    const s = hass.states[key];
+    record[key] = s === lastStates[key] && lastRecord[key] ? lastRecord[key] : toDisplayEntity(s);
   }
+  lastStates = hass.states;
+  lastRecord = record;
   useEntityStore.getState().setEntitiesForConnection(VIEWER_CONNECTION_ID, record);
 };
 
