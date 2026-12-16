@@ -267,7 +267,7 @@ export const HA_WIDGET_TYPES = [
   'icon-widget', 'label-widget', 'label-visual-box-widget', 'visual-box', 'entity-value', 'round-thermostat', 'power-button', 'toggle-slider',
   'countdown-widget', 'agenda-widget', 'calendar-widget', 'connection-monitor', 'color-light-widget', 'color-picker-widget', 'insight-graph-widget', 'flip-widget', 'smart-group-widget',
   'select-widget', 'entity-table-widget', 'todo-list-widget', 'keypad-widget', 'energy-flow-widget',
-  'light-source',
+  'light-source', 'curator-widget',
 ];
 
 // Ring Clock Widget Defaults
@@ -650,6 +650,17 @@ export const DEFAULT_COLLECTION_WIDGET_CONFIG: Omit<WidgetConfig, 'id'> = {
   },
 };
 
+// Curator widget: layout options default to the bundled card's (see
+// src/lib/curator.ts); only the entity and a size are stored up front.
+export const DEFAULT_CURATOR_WIDGET_CONFIG: Omit<WidgetConfig, 'id'> = {
+  type: 'curator-widget',
+  x: 10, y: 10, width: 420, height: 360,
+  transparentBackground: false,
+  noBorder: false,
+  borderRadiusTopLeft: 12, borderRadiusTopRight: 12, borderRadiusBottomRight: 12, borderRadiusBottomLeft: 12,
+  curatorConfig: {},
+};
+
 export const DEFAULT_SMART_GROUP_CONFIG: Omit<WidgetConfig, 'id'> = {
   type: 'smart-group-widget',
   x: 10, y: 10, width: 300, height: 300,
@@ -730,6 +741,7 @@ export const WIDGET_TEMPLATES: Record<string, Omit<WidgetConfig, 'id'>> = {
   'insight-graph-widget': DEFAULT_INSIGHT_GRAPH_WIDGET_CONFIG,
   'flip-widget': DEFAULT_FLIP_WIDGET_CONFIG,
   'collection-widget': DEFAULT_COLLECTION_WIDGET_CONFIG,
+  'curator-widget': DEFAULT_CURATOR_WIDGET_CONFIG,
   'smart-group-widget': DEFAULT_SMART_GROUP_CONFIG,
 };
 
@@ -769,6 +781,10 @@ export const getWidgetMinDimensions = (type?: WidgetConfig['type']): { minW: num
     case 'historical-ticker-widget':
       minW = 50;
       minH = 20;
+      break;
+    case 'curator-widget':
+      minW = 120;
+      minH = 48;
       break;
     case 'slider-widget':
       minW = 50;

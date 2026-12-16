@@ -43,6 +43,7 @@ import { MultiWidgetFilterWidget } from './MultiWidgetFilterWidget';
 import { WebSnippetWidget } from './WebSnippetWidget';
 import { FlipWidget } from './FlipWidget';
 import { CollectionWidget } from './CollectionWidget';
+import { CuratorWidget } from './CuratorWidget';
 import { HaHistoryLineChartWidget } from './HaHistoryLineChartWidget';
 import { ButtonWidget } from './ButtonWidget';
 import { CountdownWidget } from './CountdownWidget';
@@ -421,6 +422,7 @@ const GroupWidgetContainerComponent: React.FC<GroupWidgetContainerProps> = ({
               case 'current-weather-icon-widget': return <CurrentWeatherIconWidget key={key} {...commonProps} />;
               case 'sunrise-sunset-widget': return <SunriseSunsetWidget key={key} {...haInteractiveProps} entities={entities} />;
               case 'camera-stream-widget': return <CameraStreamWidget key={key} {...haInteractiveProps} entities={entities} haBaseUrlProp={haBaseUrlProp} onInitiateNavigation={onInitiateNavigation} />;
+              case 'curator-widget': return <CuratorWidget key={key} {...commonProps} entities={entities} haBaseUrlProp={haBaseUrlProp} />;
               case 'light-control-widget': return <LightControlWidget key={key} {...haInteractiveProps} entities={entities} />;
               case 'color-picker-widget': return <ColorPickerWidget key={key} {...haInteractiveProps} entities={entities} />;
               case 'local-media-widget': return <LocalMediaWidget key={key} {...commonProps} onUpdateWidgetConfig={onUpdateWidgetConfig} />;

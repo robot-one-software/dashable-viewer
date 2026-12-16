@@ -558,6 +558,60 @@ export interface CollectionFilter {
   value2?: string;
 }
 
+// Curator widget: one ha-curator feed sensor rendered as a news block.
+// Layout and content options live in `curatorConfig`; typography uses the
+// standard font keys for headlines plus `curator*` keys for the other text.
+// @see src/lib/curator.ts
+export type CuratorLayout = 'list' | 'grid' | 'feature' | 'rotate' | 'headlines';
+export type CuratorImagePosition = 'left' | 'right' | 'top' | 'background' | 'none';
+export type CuratorImageAspect = '16:9' | '4:3' | '3:2' | '1:1' | 'auto';
+export type CuratorTimeFormat = 'relative' | 'time' | 'date' | 'datetime';
+export type CuratorSort = 'importance' | 'newest';
+export type CuratorTransition = 'fade' | 'slide' | 'none';
+export interface CuratorConfig {
+  layout?: CuratorLayout;
+  /** Header title; empty = the feed's name. */
+  title?: string;
+  showHeader?: boolean;
+  showUpdated?: boolean;
+  showStatus?: boolean;
+  maxStories?: number;
+  columns?: number;
+  sort?: CuratorSort;
+  /** Only stories in these categories; empty = all. */
+  categories?: string[];
+  showImages?: boolean;
+  imagePosition?: CuratorImagePosition;
+  imageAspect?: CuratorImageAspect;
+  imageFit?: 'cover' | 'contain';
+  imageWidth?: number;
+  imageRadius?: number;
+  showHeadline?: boolean;
+  showSummary?: boolean;
+  showSource?: boolean;
+  showCategory?: boolean;
+  showPublished?: boolean;
+  showBreaking?: boolean;
+  showRank?: boolean;
+  divider?: boolean;
+  timeFormat?: CuratorTimeFormat;
+  headlineLines?: number;
+  summaryLines?: number;
+  dense?: boolean;
+  rotateInterval?: number;
+  rotateTransition?: CuratorTransition;
+  pauseOnHover?: boolean;
+  showDots?: boolean;
+  tapAction?: 'url' | 'none';
+  accentColor?: string;
+  breakingColor?: string;
+  chipTextColor?: string;
+  dividerColor?: string;
+  emptyText?: string;
+  padding?: number;
+  gap?: number;
+}
+
 export interface CollectionConfig {
   source: {
     entityId?: string;
@@ -1472,6 +1526,23 @@ export interface WidgetConfig {
 
   // Collection widget (see CollectionConfig)
   collectionConfig?: CollectionConfig;
+
+  // Curator widget (see CuratorConfig). Headline text uses fontFamily /
+  // fontSize / fontWeight / textColor; the rest has its own keys so the
+  // fonts library picks them up (any key ending in fontFamily).
+  curatorConfig?: CuratorConfig;
+  curatorSummaryFontFamily?: string;
+  curatorSummaryFontSize?: number;
+  curatorSummaryFontWeight?: string;
+  curatorSummaryColor?: string;
+  curatorMetaFontFamily?: string;
+  curatorMetaFontSize?: number;
+  curatorMetaFontWeight?: string;
+  curatorMetaColor?: string;
+  curatorTitleFontFamily?: string;
+  curatorTitleFontSize?: number;
+  curatorTitleFontWeight?: string;
+  curatorTitleColor?: string;
 
   // Multi-View Config
   views?: WidgetView[];

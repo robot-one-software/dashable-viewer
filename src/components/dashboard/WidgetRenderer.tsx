@@ -65,6 +65,7 @@ import { PlaceholderWidget } from './PlaceholderWidget';
 import { WebSnippetWidget } from './WebSnippetWidget';
 import { FlipWidget } from './FlipWidget';
 import { CollectionWidget } from './CollectionWidget';
+import { CuratorWidget } from './CuratorWidget';
 import { SmartGroupWidget } from './SmartGroupWidget';
 import { cn } from '@/lib/utils';
 import { useDashboardStore } from '@/stores/dashboardStore';
@@ -289,6 +290,7 @@ export function WidgetRenderer({
                     {...groupContainerSpecificProps}
                     callService={callService}
                 />;
+            case 'curator-widget': return <CuratorWidget key={key} {...commonProps} />;
             case 'collection-widget':
                 return <CollectionWidget
                     key={key}
