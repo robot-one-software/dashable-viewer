@@ -18,6 +18,7 @@
 // within/not_within ("this_week"), or another entity's value.
 
 import { parseInstant } from './timeValue.ts';
+import { forecastTypeOfPath, isExtrasPath, readExtrasPath } from './entityExtras.ts';
 import type {
   ConditionCase,
   ConditionClause,
@@ -293,11 +294,38 @@ const localDateString = (ms: number): string => {
 // ---------------------------------------------------------------------------
 // Reading values
 
-/** An entity's state, an attribute ('attributes.x' or bare 'x'), or its
- * last_changed / last_updated timestamps. */
+/**
+ * The weather entity whose forecast a widget's rules read, if any. A rule such
+ * as "forecast.daily.1.condition is rainy" needs the forecast fetched and
+ * attached to the entity before it can be evaluated; this says which entity and
+ * which forecasts. One entity per widget: the first one a rule names.
+ */
+export function conditionForecastSource(
+  rules: ConditionConfig[] | undefined,
+  ownEntityId?: string,
+): { entityId: string; daily: boolean; hourly: boolean } | null {
+  let found: { entityId: string; daily: boolean; hourly: boolean } | null = null;
+  for (const rule of rules || []) {
+    if (rule.disabled) continue;
+    const sources: ConditionClauseFields[] = rule.kind !== 'case' && rule.clauses?.length ? rule.clauses : [rule];
+    for (const source of sources) {
+      const type = forecastTypeOfPath(source.attributePath);
+      const entityId = source.entityId || ownEntityId;
+      if (!type || !entityId) continue;
+      if (!found) found = { entityId, daily: false, hourly: false };
+      if (found.entityId === entityId) found[type] = true;
+    }
+  }
+  return found;
+}
+
+/** An entity's state, an attribute ('attributes.x' or bare 'x'), its
+ * last_changed / last_updated timestamps, or one of its extras ('live.…',
+ * 'forecast.…': see entityExtras). */
 export function readEntityPath(entity: ConditionEntity | null | undefined, path?: string): unknown {
   if (!entity) return undefined;
   if (!path || path === 'state') return entity.state;
+  if (isExtrasPath(path)) return readExtrasPath(entity, path);
   if (path === 'last_changed' || path === 'last_updated') {
     return path === 'last_changed' ? (entity.last_changed ?? entity.last_updated) : entity.last_updated;
   }
@@ -511,7 +539,7 @@ export function evaluateClause(clause: ConditionClauseFields & { negate?: boolea
 // Rules
 
 const CLAUSE_KEYS: (keyof ConditionClauseFields)[] = ['source', 'entityId', 'attributePath', 'clockField', 'ignoreYear', 'operator', 'value', 'value2', 'valueKind', 'compareEntityId', 'compareAttributePath'];
-const META_KEYS = ['id', 'sharedGroupId', 'kind', 'label', 'match', 'clauses', 'cases'] as const;
+const META_KEYS = ['id', 'sharedGroupId', 'kind', 'label', 'disabled', 'match', 'clauses', 'cases'] as const;
 
 /** The override half of a rule (everything that is not a clause or metadata). */
 export function ruleOverrides(rule: ConditionConfig): ConditionOverrides {
@@ -585,6 +613,8 @@ export function matchedConditions(rules: ConditionConfig[] | undefined | null, e
   if (!enabled || !rules || rules.length === 0) return [];
   const out: MatchedCondition[] = [];
   for (const rule of rules) {
+    // A rule switched off in the panel never applies, except while it is being previewed.
+    if (rule.disabled && ctx.forced?.ruleId !== rule.id) continue;
     const r = evaluateRule(rule, ctx);
     if (!r.matched || !r.overrides) continue;
     const entry: MatchedCondition = { ...r.overrides, id: rule.id, caseId: r.caseId };
@@ -692,15 +722,32 @@ export function nextConditionCheckMs(rules: ConditionConfig[] | undefined | null
 
 const shortEntity = (id?: string): string => (id ? (id.split('.')[1] || id) : '');
 
-export function describeClause(c: ConditionClauseFields & { negate?: boolean }, opts: { ownEntityLabel?: string } = {}): string {
+export interface DescribeOptions {
+  /** What to call the widget's own entity when a clause names none. */
+  ownEntityLabel?: string;
+  /** Name for an entity id (its friendly name). When given, the description is
+   * written for reading: "Living Room current temperature is above 24". */
+  entityLabel?: (entityId: string) => string;
+}
+
+/** Operator wording for the readable description. */
+const PLAIN_OPERATORS: Partial<Record<ConditionOperator, string>> = {
+  eq: 'is', ne: 'is not', gt: 'is above', gte: 'is at least', lt: 'is below', lte: 'is at most',
+};
+
+const attributeWords = (path: string): string => path.replace(/^attributes\./, '').replace(/[._]/g, ' ');
+
+export function describeClause(c: ConditionClauseFields & { negate?: boolean }, opts: DescribeOptions = {}): string {
   const op = c.operator || 'eq';
+  const plain = !!opts.entityLabel;
+  const entityName = (id?: string) => (id ? (opts.entityLabel ? opts.entityLabel(id) : shortEntity(id)) : '');
   let left: string;
   if (c.source === 'clock') {
     left = CLOCK_FIELD_OPTIONS.find(o => o.value === (c.clockField || 'now'))?.label.toLowerCase() ?? 'clock';
   } else {
-    const ent = c.entityId ? shortEntity(c.entityId) : (opts.ownEntityLabel ?? 'own entity');
+    const ent = c.entityId ? entityName(c.entityId) : (opts.ownEntityLabel ?? 'own entity');
     const attr = c.attributePath && c.attributePath !== 'state'
-      ? (isTimestampPath(c.attributePath) ? ` ${c.attributePath.replace('_', ' ')}` : `.${c.attributePath.replace(/^attributes\./, '')}`)
+      ? (isTimestampPath(c.attributePath) ? ` ${c.attributePath.replace('_', ' ')}` : plain ? ` ${attributeWords(c.attributePath)}` : `.${c.attributePath.replace(/^attributes\./, '')}`)
       : '';
     left = `${ent}${attr}${c.ignoreYear ? ' (any year)' : ''}`;
   }
@@ -708,11 +755,12 @@ export function describeClause(c: ConditionClauseFields & { negate?: boolean }, 
   let right = '';
   if (operatorNeedsValue(op)) {
     if (operatorIsPeriod(op)) right = PERIOD_OPTIONS.find(p => p.value === c.value)?.label.toLowerCase() ?? (c.value ?? '');
-    else if (c.valueKind === 'entity') right = `${shortEntity(c.compareEntityId)}${c.compareAttributePath && c.compareAttributePath !== 'state' ? `.${c.compareAttributePath.replace(/^attributes\./, '')}` : ''}`;
+    else if (c.valueKind === 'entity') right = `${entityName(c.compareEntityId)}${c.compareAttributePath && c.compareAttributePath !== 'state' ? (plain ? ` ${attributeWords(c.compareAttributePath)}` : `.${c.compareAttributePath.replace(/^attributes\./, '')}`) : ''}`;
     else if (c.valueKind === 'time') right = describeTimeExpression(c.value) + (operatorTakesTwoValues(op) ? ` and ${describeTimeExpression(c.value2)}` : '');
     else right = (c.value ?? '') + (operatorTakesTwoValues(op) ? ` and ${c.value2 ?? ''}` : '');
   }
-  const text = `${left} ${operatorLabel(op, temporal).toLowerCase()}${right ? ` ${right}` : ''}`;
+  const opText = plain && !temporal && PLAIN_OPERATORS[op] ? PLAIN_OPERATORS[op]! : operatorLabel(op, temporal).toLowerCase();
+  const text = `${left} ${opText}${right ? ` ${right}` : ''}`;
   return c.negate ? `not (${text})` : text;
 }
 
@@ -728,7 +776,7 @@ export function describeTimeExpression(expr?: string): string {
 }
 
 /** One line for a collapsed rule card. */
-export function describeRule(rule: ConditionConfig, opts: { ownEntityLabel?: string } = {}): string {
+export function describeRule(rule: ConditionConfig, opts: DescribeOptions = {}): string {
   if (ruleKind(rule) === 'case') {
     const src = describeClause({ ...caseSourceFields(rule), operator: 'is_not_null' }, opts).replace(/ is set$/, '');
     const n = (rule.cases || []).length;
@@ -907,7 +955,7 @@ export function positionWithOverride<W extends PositionedBox>(widget: W, overrid
 /** Does any rule (or case) carry a "show widget" override? Such rules own the
  * widget's visibility: it is hidden unless one of them matches. */
 export const conditionsHaveShowRules = (rules: ConditionConfig[] | undefined | null): boolean =>
-  (rules || []).some(r => r.showWidget || (r.cases || []).some(c => c.overrides?.showWidget));
+  (rules || []).some(r => !r.disabled && (r.showWidget || (r.cases || []).some(c => c.overrides?.showWidget)));
 
 // ---------------------------------------------------------------------------
 // Shared (multi-widget) conditions

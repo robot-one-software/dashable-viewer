@@ -1,14 +1,15 @@
 'use client';
 
-// Dropdown control for `select` / `input_select` entities (HVAC modes, scene
-// pickers, source selection, mode helpers). Options come from the entity's
-// `options` attribute; picking one calls <domain>.select_option. A native
+// Dropdown control. For `select` / `input_select` entities the options come
+// from the entity; for a thermostat it chooses the mode, preset or fan, for a
+// player the source, for a light the effect (see src/lib/choices.ts). A native
 // <select> is used deliberately — it's touch-reliable in the HA panel WebView.
 
 import React, { useMemo } from 'react';
 import type { WidgetConfig } from '@/types/dashboard';
 import type { HACallServiceMessage } from '@/types/home-assistant';
 import { cn } from '@/lib/utils';
+import { choiceFor, choiceText } from '@/lib/choices';
 import { GripVertical, AlertTriangle } from 'lucide-react';
 import { useEntityStore } from '@/stores/entityStore';
 import { useHomeAssistant } from '@/hooks/useHomeAssistant';
@@ -38,15 +39,20 @@ export const SelectWidget: React.FC<SelectWidgetProps> = ({
   }, [widget.haConnectionId, activeConnectionDetails, entitiesByConnection]);
 
   const entity = widget.entityId ? effectiveEntities[widget.entityId] : null;
-  const options: string[] = Array.isArray(entity?.attributes?.options) ? entity.attributes.options : [];
-  const current = entity ? String(entity.state) : '';
+  const choice = choiceFor(widget.entityId, entity, widget.selectKind ?? 'auto');
+  const options: string[] = choice?.options ?? [];
+  const current = choice?.current ?? '';
 
   const handleChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    if (isEditing || !widget.entityId || !entity) return;
-    const option = e.target.value;
-    callService(widget.haConnectionId || null, entity.domain, 'select_option', { option }, { entity_id: widget.entityId })
-      .catch(err => console.error('[SelectWidget] select_option failed:', err));
+    if (isEditing || !widget.entityId || !choice) return;
+    const call = choice.call(e.target.value);
+    callService(widget.haConnectionId || null, call.domain, call.service, call.data, { entity_id: widget.entityId })
+      .catch(err => console.error(`[SelectWidget] ${call.service} failed:`, err));
   };
+
+  // On a running dashboard, an entity with nothing to choose shows nothing
+  // (a thermostat with no presets, say) rather than a note meant for the editor.
+  if (!isEditing && entity && !choice) return null;
 
   const textStyle: React.CSSProperties = {
     fontFamily: widget.fontFamily || 'Inter',
@@ -74,7 +80,7 @@ export const SelectWidget: React.FC<SelectWidgetProps> = ({
     >
       {widget.selectShowLabel !== false && entity && (
         <span className="truncate opacity-70" style={{ ...textStyle, fontSize: `${Math.max(10, (widget.fontSize ?? 14) - 3)}px` }}>
-          {entity.attributes?.friendly_name || widget.entityId}
+          {widget.selectLabel || entity.attributes?.friendly_name || widget.entityId}
         </span>
       )}
       {!widget.entityId ? (
@@ -82,7 +88,7 @@ export const SelectWidget: React.FC<SelectWidgetProps> = ({
       ) : !entity ? (
         <div className="text-xs text-muted-foreground truncate">{widget.entityId} unavailable</div>
       ) : options.length === 0 ? (
-        <div className="text-xs text-muted-foreground">Entity has no options (use a select/input_select)</div>
+        <div className="text-xs text-muted-foreground">Nothing to choose on this entity</div>
       ) : (
         <select
           value={options.includes(current) ? current : ''}
@@ -92,7 +98,7 @@ export const SelectWidget: React.FC<SelectWidgetProps> = ({
           style={{ ...textStyle, pointerEvents: isEditing ? 'none' : 'auto' }}
         >
           {!options.includes(current) && <option value="" disabled>{current || '—'}</option>}
-          {options.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+          {options.map(opt => <option key={opt} value={opt}>{choiceText(opt, choice!.kind)}</option>)}
         </select>
       )}
       {isEditing && !isDimmed && (

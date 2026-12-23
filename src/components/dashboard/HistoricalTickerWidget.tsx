@@ -90,6 +90,7 @@ const getConditionalStyles = (value: string, configs: ConditionConfig[], default
   // Apply EVERY matching condition (not just the first) so different
   // conditions can stack; later matching conditions win per key.
   for (const condition of configs) {
+    if (condition.disabled) continue;
     if (condition.entityId === 'self') { // 'self' indicates the condition applies to the ticker item's value
       if (evaluateCondition(value, condition.operator, condition.value)) {
         if (condition.textColor) finalStyle.color = condition.textColor;

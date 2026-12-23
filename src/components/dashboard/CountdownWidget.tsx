@@ -108,7 +108,7 @@ export const CountdownWidget: React.FC<CountdownWidgetProps> = ({
     if (widget.conditionalStylingEnabled && widget.conditionalStylingConfigs && phase !== 'idle') {
       // Every matching rule applies, later ones win per key.
       for (const condition of widget.conditionalStylingConfigs) {
-        if (condition.attributePath !== 'time_remaining_seconds') continue;
+        if (condition.disabled || condition.attributePath !== 'time_remaining_seconds') continue;
         if (!evaluateCondition(resolution.signedRemainingSeconds, condition.operator, condition.value)) continue;
         result = {
           ...result,

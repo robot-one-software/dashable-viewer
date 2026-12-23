@@ -1,3 +1,36 @@
+# 0.17.0
+
+Everything added to Dashable in December 2026, so dashboards built with the
+new components and the Marketplace's ready-made cards draw in the panel.
+
+- **New: Status Grid.** The health of many entities at a glance, filled by
+  a rule rather than a list (every Uptime Kuma monitor, every UniFi device,
+  any mix of integration, kind, device class, name, area or label). Drawn
+  as a honeycomb, squares or circles, a list, counts, one stacked bar, a
+  network tree read from the devices' uplinks, or markers on a map of the
+  world. The land outline is Natural Earth 1:110m (public domain).
+- **New: Speaker Group and Music Browser.** Tap rooms in and out of a
+  player's group with a volume bar per room, and browse, search or queue a
+  Music Assistant library.
+- **New: Radial Gauge, Chart, Breakdown and Trend.** Radial Gauge takes
+  over from Gauge and Radial Progress (six shapes, up to four rings, and a
+  drag-to-set dial); Chart draws area, line, bars, step and timeline and
+  reads long-term statistics on long ranges; Breakdown compares several
+  entities as a donut, pie, bars, heatmap or dot grid; Trend is a one-line
+  "change since". Linear Gauge gains a goal marker, a range band, a second
+  value and past-100% behaviour. Gauges and charts on existing dashboards
+  keep rendering.
+- **Controls.** A Raise / Lower a Value tap action; the Slider sets
+  thermostats, water heaters, humidifiers, fans, covers, a light's colour
+  temperature and a track's position; the Select dropdown chooses a
+  thermostat's mode, preset, fan or swing, a player's source or sound mode,
+  a light's effect and more.
+- **Values.** A track's live position, time remaining and progress, and a
+  weather entity's daily and hourly forecast, can be read by path like any
+  attribute.
+- **Conditions.** A colour (background, text, border, a gauge's fill) can
+  follow an entity's attribute, and a rule can be switched off.
+
 # 0.16.0
 
 - **New: Curator widget.** One [ha-curator](https://github.com/robot-one-software/ha-curator)

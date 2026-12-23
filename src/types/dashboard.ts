@@ -139,8 +139,8 @@ export interface TimeTransform {
   type: 'time';
   /** duration: the value is a length of time; since/until: a moment measured from now (live). */
   mode: 'duration' | 'since' | 'until';
-  /** A unit for a number, or 'auto-text' for "1h 20m". */
-  outputUnit: import('@/lib/timeValue').TimeUnit | 'auto-text';
+  /** A unit for a number, 'auto-text' for "1h 20m", or 'clock' for "3:07". */
+  outputUnit: import('@/lib/timeValue').TimeUnit | 'auto-text' | 'clock';
   /** How a bare number is read (default: the entity's unit, else seconds). */
   sourceUnit?: import('@/lib/timeValue').TimeSourceUnit;
   /** Decimal places for a numeric unit (default 1). */
@@ -221,6 +221,8 @@ export interface ConditionConfig extends ConditionClauseFields {
   kind?: 'rule' | 'case';
   /** Optional name shown in the panel. */
   label?: string;
+  /** Switched off in the panel: the rule is kept but never applies. */
+  disabled?: boolean;
   /** How the clauses combine; default 'all'. */
   match?: 'all' | 'any';
   /** When present these replace the flat entityId/attributePath/operator/value
@@ -316,11 +318,30 @@ export interface ConditionConfig extends ConditionClauseFields {
 
 /** The override half of a condition: what a matched rule or case applies. */
 export type ConditionOverrides = Omit<ConditionConfig,
-  | 'id' | 'sharedGroupId' | 'kind' | 'label' | 'match' | 'clauses' | 'cases'
+  | 'id' | 'sharedGroupId' | 'kind' | 'label' | 'disabled' | 'match' | 'clauses' | 'cases'
   | keyof ConditionClauseFields>;
 
 /** One matched rule or case as the widgets consume it: its overrides plus the
  * rule id (and case id) that produced them. */
+/** One colour setting of a widget taken from an entity (see src/lib/colorBindings). */
+export interface ColorBinding {
+  id: string;
+  /** The colour setting it drives: 'backgroundColor', 'textColor', 'borderColor', 'iconColor', or any colour key the widget has. */
+  target: string;
+  /** Where the colour comes from; the widget's own entity when left out. */
+  entityId?: string;
+  /** 'state' or 'attributes.x'. The value may be a hex colour (with or without #), rgb(), [r, g, b], or a list of colours. */
+  attributePath?: string;
+  /** Which colour of a list (0 = first). */
+  index?: number;
+  /** 'contrast' gives black or white, whichever reads on the colour: for text over a bound background. */
+  mode?: 'color' | 'contrast';
+  /** 0 to 1: how solid the colour is. */
+  alpha?: number;
+  /** Used while the entity gives no colour. */
+  fallback?: string;
+}
+
 export interface MatchedCondition extends ConditionOverrides {
   id: string;
   caseId?: string;
@@ -499,7 +520,17 @@ export interface PlaceholderAction {
 
 export interface VisualBoxAction {
   id: string;
-  actionType?: 'serviceCall' | 'navigateToDashboard' | 'toggleWidgetProperties' | 'goToPage' | 'toggleWidgetVisibility' | 'flipWidget' | 'startCountdown' | 'unlockKiosk' | 'wait';
+  actionType?: 'serviceCall' | 'navigateToDashboard' | 'toggleWidgetProperties' | 'goToPage' | 'toggleWidgetVisibility' | 'flipWidget' | 'startCountdown' | 'unlockKiosk' | 'wait' | 'stepValue';
+
+  /** stepValue: raise or lower an entity's number (a thermostat's target, a
+   * light's brightness, a volume, a helper) by `stepAmount`; negative lowers.
+   * Lights and volume step in percent. `stepAttributePath` picks which number
+   * where an entity has several; the limits tighten the entity's own. */
+  stepEntityId?: string;
+  stepAttributePath?: string;
+  stepAmount?: number;
+  stepMin?: number;
+  stepMax?: number;
   /** goToPage: 1-based page number, or relative next/prev. */
   targetPage?: number | 'next' | 'prev';
 
@@ -675,6 +706,36 @@ export interface WidgetView {
   zIndex?: number;
 }
 
+/** One extra ring of a radial gauge. */
+/** One more line or bar set on a Chart widget (the first comes from the widget's own entity). */
+export interface ChartSeriesConfig {
+  id: string;
+  entityId?: string;
+  /** An attribute to chart instead of the state. */
+  attribute?: string;
+  name?: string;
+  color?: string;
+}
+
+/** One slice, bar or row of a Breakdown widget. */
+export interface BreakdownItemConfig {
+  id: string;
+  entityId?: string;
+  attribute?: string;
+  name?: string;
+  color?: string;
+}
+
+export interface RadialRingConfig {
+  id: string;
+  entityId?: string;
+  valueAttributePath?: string;
+  minValue?: number;
+  maxValue?: number;
+  color?: string;
+  endColor?: string;
+}
+
 export interface WidgetConfig {
   id: string;
   type: string;
@@ -752,6 +813,214 @@ export interface WidgetConfig {
   /** Show the value as a percent of the min→max range (e.g. 0.25 on a 0–1
    * gauge displays "25%"). Overrides the unit with "%". */
   linearGaugeShowAsPercent?: boolean;
+
+  // Speaker Group widget (which rooms play the main player's music)
+  /** The rooms offered. The main player is `entityId`. */
+  speakerEntities?: string[];
+  speakerLayout?: 'rows' | 'chips';
+  /** Put the main player first in the list (it is always playing). Default true. */
+  speakerShowMain?: boolean;
+  /** A volume bar on every row (rows layout). Default true. */
+  speakerShowVolume?: boolean;
+  /** "All" and "None" above the speakers. Default true. */
+  speakerShowAll?: boolean;
+  /** A "move the music here" button on every other speaker (Music Assistant). Default false. */
+  speakerShowTransfer?: boolean;
+  speakerTitle?: string;
+  speakerActiveColor?: string;
+  speakerTrackColor?: string;
+
+  // Status Grid widget (many entities' health at a glance; fills itself from a filter)
+  /** Only entities from this integration ("uptime_kuma", "unifi"…). Needs the registry. */
+  statusIntegration?: string;
+  /** Only this domain, or several separated by commas. */
+  statusDomain?: string;
+  statusDeviceClass?: string;
+  /** Part of a name or entity id; `*` stands for anything; commas separate alternatives. */
+  statusMatch?: string;
+  statusAreaId?: string;
+  statusLabelId?: string;
+  /** States an entity must be able to take (its `options` attribute lists them all). */
+  statusCanBe?: string[];
+  /** Entities always shown, whatever the filter says. */
+  statusEntities?: string[];
+  /** Entities never shown. */
+  statusExcludeEntities?: string[];
+  /** The user's own readings of a state: `{ degraded: 'warn' }`. */
+  statusLevels?: Record<string, import('@/lib/statusGrid').StatusLevel>;
+  /** For numbers: from this value on it is a warning / a problem. */
+  statusWarnAt?: number;
+  statusBadAt?: number;
+  /** Numbers get worse as they fall (a battery). Default false. */
+  statusLowIsBad?: boolean;
+  statusLayout?: 'grid' | 'list' | 'summary' | 'bar' | 'tree' | 'map';
+  /** Tree: drawn top-down, left-to-right, or in rings around the top. */
+  statusTreeShape?: import('@/lib/statusTree').TreeShape;
+  /** Tree: joined by the network's own links (what each device is plugged into), or grouped by area. */
+  statusTreeBy?: import('@/lib/statusTree').TreeBy;
+  /** Tree: what is connected to each device: nothing, a count, or every client as a leaf. */
+  statusTreeClients?: import('@/lib/statusTree').TreeClients;
+  /** Map: the whole world, or just the part that holds the places. */
+  statusMapView?: 'world' | 'fit';
+  /** Map: land as a field of dots, or as filled outlines. */
+  statusMapStyle?: 'dots' | 'land';
+  /** Map: lines from home to every other place (from the first place when home is not on the map). */
+  statusMapLinks?: boolean;
+  /** Map: where things that fit no place go: Home Assistant's home, or nowhere. */
+  statusMapRest?: 'home' | 'hide';
+  /** Map: the places, each with a spot and a rule for what belongs there. */
+  statusPlaces?: import('@/lib/statusMap').StatusPlace[];
+  statusShape?: import('@/lib/statusGrid').StatusShape;
+  statusStyle?: 'filled' | 'outline' | 'soft';
+  /** What a tile says. Hidden by itself when the tiles are too small. Default 'name'. */
+  statusLabel?: 'none' | 'name' | 'detail' | 'both';
+  /** The second value: the state, how long it has been so, or another entity of the same device. */
+  statusDetail?: import('@/lib/statusGrid').StatusDetail;
+  /** Which other entity of the device: what the integration calls it, or how its id ends ("response_time"). */
+  statusDetailKey?: string;
+  statusSort?: 'name' | 'worst' | 'none';
+  /** 'problems' leaves the healthy ones out. Default 'all'. */
+  statusShow?: 'all' | 'problems';
+  statusLimit?: number;
+  /** The largest a tile may grow, in pixels. */
+  statusMaxSize?: number;
+  /** The space between tiles in pixels; left out, it follows the tile size. */
+  statusGap?: number;
+  /** Draw the healthy tiles faintly, so the others stand out. Default false. */
+  statusDimOk?: boolean;
+  /** Make the tiles with a problem pulse. Default false. */
+  statusPulse?: boolean;
+  statusShowHeader?: boolean;
+  statusTitle?: string;
+  /** Summary layout: the one-line verdict above the counts. Default true. */
+  statusShowHeadline?: boolean;
+  /** Text when "problems only" finds none. */
+  statusEmptyText?: string;
+  statusOkColor?: string;
+  statusWarnColor?: string;
+  statusBadColor?: string;
+  statusInfoColor?: string;
+  statusOffColor?: string;
+
+  // Music Browser widget (Music Assistant: search, a shelf of the library, or the queue)
+  musicMode?: 'library' | 'search' | 'queue';
+  musicMediaType?: import('@/lib/musicAssistant').MaMediaType;
+  musicFavoritesOnly?: boolean;
+  musicOrderBy?: string;
+  /** How many to show: library items, or queue items. */
+  musicLimit?: number;
+  musicSearchTypes?: import('@/lib/musicAssistant').MaMediaType[];
+  /** Results per kind in a search. */
+  musicSearchLimit?: number;
+  musicLibraryOnly?: boolean;
+  /** A search that is already typed in when the widget opens. */
+  musicInitialQuery?: string;
+  musicLayout?: 'grid' | 'list';
+  /** Width of a grid tile in px. */
+  musicTileSize?: number;
+  musicEnqueue?: import('@/lib/musicAssistant').MaEnqueue;
+  musicRadioMode?: boolean;
+  musicShowTitle?: boolean;
+  musicTitle?: string;
+  musicPlaceholder?: string;
+  musicEmptyText?: string;
+  musicErrorText?: string;
+  musicAccentColor?: string;
+  musicTileColor?: string;
+  musicSecondaryColor?: string;
+
+  // Breakdown widget (several entities right now)
+  breakdownKind?: 'donut' | 'pie' | 'radial' | 'ranked' | 'range' | 'heatmap' | 'dots';
+  breakdownSource?: 'list' | 'label' | 'area';
+  breakdownItems?: BreakdownItemConfig[];
+  breakdownLabelId?: string;
+  breakdownAreaId?: string;
+  /** With a label or an area: keep only this kind of entity ("sensor") and device class ("power"). */
+  breakdownDomain?: string;
+  breakdownDeviceClass?: string;
+  breakdownSort?: 'desc' | 'asc' | 'name' | 'none';
+  breakdownLimit?: number;
+  breakdownOther?: boolean;
+  breakdownShowTotal?: boolean;
+  breakdownTotalLabel?: string;
+  breakdownLegend?: 'auto' | 'right' | 'below' | 'off';
+  breakdownShowValues?: boolean;
+  /** Ring or bar thickness, as a percentage of the room there is. */
+  breakdownThickness?: number;
+  breakdownGap?: number;
+  breakdownRounded?: boolean;
+  breakdownColorMode?: 'palette' | 'single' | 'value';
+  breakdownPalette?: string;
+  breakdownColor?: string;
+  breakdownTrackColor?: string;
+  /** The value a full bar or ring stands for (empty = the largest value shown). */
+  breakdownMax?: number;
+  breakdownMin?: number;
+  breakdownDecimals?: number;
+  /** Range bars and heatmap: how far back to look. */
+  breakdownRange?: '24h' | '7d' | '30d';
+  /** Dot grid: which states light a dot (empty = on, open, home, above zero…). */
+  breakdownActiveState?: string;
+  breakdownCaption?: string;
+
+  // Trend piece (how a value changed since some time ago)
+  trendPeriod?: '1h' | '6h' | '24h' | '7d' | '30d' | '1y';
+  trendShow?: 'percent' | 'change' | 'both';
+  /** Which direction is good news (green): up, down, or neither. */
+  trendGood?: 'up' | 'down' | 'neutral';
+  trendArrow?: boolean;
+  trendShowWording?: boolean;
+  /** Replaces the automatic "vs yesterday". */
+  trendWording?: string;
+  trendUpColor?: string;
+  trendDownColor?: string;
+  trendPercentDecimals?: number;
+  trendChangeDecimals?: number;
+
+  // Chart widget (history over time)
+  chartKind?: 'area' | 'line' | 'bars' | 'step' | 'timeline';
+  chartRange?: 'auto' | '1h' | '6h' | '24h' | '3d' | '7d' | '30d' | '90d' | '1y';
+  chartGroupBy?: 'auto' | '5min' | 'hour' | 'day' | 'week' | 'month';
+  chartAggregate?: 'auto' | 'mean' | 'sum' | 'min' | 'max' | 'last';
+  chartSeries?: ChartSeriesConfig[];
+  chartSeriesName?: string;
+  /** No axes, no padding, edge to edge: the form to place inside your own card. */
+  chartBare?: boolean;
+  chartCurve?: 'smooth' | 'straight';
+  chartColorMode?: 'solid' | 'gradient' | 'value';
+  chartColor?: string;
+  chartGradientEndColor?: string;
+  chartFill?: boolean;
+  chartFillOpacity?: number;
+  chartLineWidth?: number;
+  chartNowDot?: boolean;
+  chartExtremes?: boolean;
+  chartCompare?: boolean;
+  chartGoalValue?: number;
+  chartGoalEntityId?: string;
+  chartGoalColor?: string;
+  chartYMin?: number;
+  chartYMax?: number;
+  chartDecimals?: number;
+  chartAxisColor?: string;
+  chartAxisFontSize?: number;
+  chartHover?: boolean;
+  /** Past the maximum: stop at full, start a second bar over the first, or change colour. */
+  linearGaugeOverflow?: 'stop' | 'lap' | 'color';
+  linearGaugeOverflowColor?: string;
+  /** A marker line on the bar: a fixed value, or another entity's value. */
+  linearGaugeGoalValue?: number;
+  linearGaugeGoalEntityId?: string;
+  linearGaugeGoalColor?: string;
+  /** A lighter band behind the bar from a low to a high (today's min and max, say). */
+  linearGaugeRangeLow?: number;
+  linearGaugeRangeHigh?: number;
+  linearGaugeRangeLowEntityId?: string;
+  linearGaugeRangeHighEntityId?: string;
+  linearGaugeRangeColor?: string;
+  /** A second value drawn as a thin line beside the bar (yesterday, a target, another room). */
+  linearGaugeCompareEntityId?: string;
+  linearGaugeCompareColor?: string;
   // Needle gauge overhaul: arc drawing mode + spring/colour options.
   // 'bands' = hard segment bands (legacy default), 'blend' = smooth gradient
   // arc through the ranges, 'fill' = arc fills to the value in the blended colour.
@@ -761,12 +1030,42 @@ export interface WidgetConfig {
   /** Decimal places for the gauge value. Unset = legacy heuristic (1 for temperature paths, up to 2 otherwise). */
   gaugeDecimals?: number;
   // Radial progress overhaul.
-  radialColorMode?: 'value' | 'spectrum';
+  // 'value' = one colour that changes with the value, 'spectrum' = the colour
+  // ranges painted around the arc, 'gradient' = start colour to end colour along it.
+  radialColorMode?: 'value' | 'spectrum' | 'gradient';
   radialSegmented?: boolean;
   radialSegmentCount?: number;
   radialSegmentGapDeg?: number;
   radialGlow?: boolean;
   radialValueColorFollows?: boolean;
+  // Radial Gauge: the one ring / dial / needle gauge. A radial-progress widget
+  // is a radial gauge with every field below unset, and a gauge-widget is read
+  // through resolveRadialGauge() (src/lib/radialGauge.ts), so both keep working.
+  /** Last preset applied in the panel (only highlights the preset button). */
+  radialPreset?: 'ring' | 'dial' | 'needle' | 'segments' | 'ticks' | 'dot';
+  /** Where zero sits: degrees clockwise from 12 o'clock. */
+  radialStartAngle?: number;
+  /** How far the arc runs, 30-360 degrees. */
+  radialSweep?: number;
+  radialDirection?: 'cw' | 'ccw';
+  radialCaps?: 'round' | 'flat';
+  radialIndicator?: 'fill' | 'needle' | 'dot';
+  /** A dial: drag the ring to set the entity's number (see entityControl). */
+  radialControl?: boolean;
+  /** 'bands' and 'blend' paint the colour ranges over the whole arc. */
+  radialTrack?: 'solid' | 'segments' | 'ticks' | 'bands' | 'blend' | 'none';
+  radialGradientEndColor?: string;
+  /** What happens past the maximum: stop at full, lap over the start, or change colour. */
+  radialOverflow?: 'stop' | 'lap' | 'color';
+  radialOverflowColor?: string;
+  /** 'percent' shows the share of the range, 'surplus' shows what is beyond the maximum once over it. */
+  radialValueDisplay?: 'value' | 'percent' | 'surplus';
+  radialValuePosition?: 'center' | 'below';
+  radialShowMinMax?: boolean;
+  /** Small line of text under the value. */
+  radialCaption?: string;
+  /** Extra rings inside the first one, each with its own entity, range and colour. */
+  radialRings?: RadialRingConfig[];
   // Animated background effect inside a visual box (same system as the
   // dashboard-level backgroundEffect; rendered behind the box's content).
   boxBackgroundEffect?: import('@/lib/backgroundEffects').BackgroundEffectConfig | null;
@@ -829,6 +1128,9 @@ export interface WidgetConfig {
   // Time values (Gauge, Linear Gauge, Radial Progress — see src/lib/timeValue)
   /** Read the value as a number (default), a duration, or a moment measured from now. */
   valueTimeMode?: import('@/lib/timeValue').TimeValueMode;
+  /** Slider, Radial Gauge dial: take min, max and step from the entity (a
+   * thermostat's own limits) instead of the numbers typed here. */
+  rangeFromEntity?: boolean;
   /** The unit the gauge shows the time in (default minutes). */
   valueTimeUnit?: import('@/lib/timeValue').TimeUnit;
   /** How a bare number or two-part clock is read: the entity's unit ('auto'), a fixed unit, or 'hh:mm'. */
@@ -1273,7 +1575,13 @@ export interface WidgetConfig {
   buttonTextAttributePath?: string;
 
   // Action properties - Single action (used by Button, Image, etc.)
-  buttonActionType?: 'serviceCall' | 'navigateToDashboard' | 'toggleWidgetProperties' | 'goToPage' | 'toggleWidgetVisibility' | 'flipWidget' | 'startCountdown' | 'multiAction';
+  buttonActionType?: 'serviceCall' | 'navigateToDashboard' | 'toggleWidgetProperties' | 'goToPage' | 'toggleWidgetVisibility' | 'flipWidget' | 'startCountdown' | 'multiAction' | 'stepValue';
+  /** stepValue (see VisualBoxAction): raise or lower an entity's number. */
+  stepEntityId?: string;
+  stepAttributePath?: string;
+  stepAmount?: number;
+  stepMin?: number;
+  stepMax?: number;
   /** Latching buttons cycle through states on tap instead of firing one action. */
   buttonMode?: 'momentary' | 'latch';
   /** Optional HA sync: the active state follows this entity/attribute via the
@@ -1670,6 +1978,8 @@ export interface WidgetConfig {
   buttonStyle?: 'default' | 'frutiger' | 'lifted' | 'minimal' | 'outline' | 'pill' | 'glass' | 'neumorphic' | 'retro' | 'cyberpunk' | 'ios' | 'neon' | 'gradient-flow';
   conditionalStylingEnabled?: boolean;
   conditionalStylingConfigs?: ConditionConfig[];
+  /** Colours that follow an entity (see src/lib/colorBindings): a team's colour as the background, and so on. */
+  colorBindings?: ColorBinding[];
   // Frutiger button style
   frutigerTopColor?: string;
   frutigerBottomColor?: string;
@@ -1763,6 +2073,10 @@ export interface WidgetConfig {
   // --- Select (dropdown) widget ---
   /** Show the entity's friendly name above the dropdown. */
   selectShowLabel?: boolean;
+  /** What to choose on the entity: a select's option, a thermostat's mode or preset, a player's source. 'auto' picks by the kind of entity. */
+  selectKind?: 'auto' | 'option' | 'hvac_mode' | 'preset_mode' | 'fan_mode' | 'swing_mode' | 'source' | 'sound_mode' | 'effect' | 'mode' | 'operation_mode' | 'fan_speed';
+  /** Words above the dropdown in place of the entity's name. */
+  selectLabel?: string;
 
   // --- Entity table widget ---
   /** Explicit rows (wins over filters when non-empty). */

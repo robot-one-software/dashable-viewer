@@ -114,7 +114,7 @@ export const CollectionWidget: React.FC<CollectionWidgetProps> = ({
   // The styles that step through the records (and so can be navigated).
   const stepped = style === 'rotate' || style === 'slide' || style === 'grid';
 
-  const { records, extracted, connectionId } = useCollectionRecords(cfg, widget.haConnectionId);
+  const { records, extracted, connectionId } = useCollectionRecords(cfg, widget.haConnectionId, widget.id);
   const count = Math.min(records.length, MAX_INSTANCES);
 
   // ----- Live mode: one clone of the template per record -----

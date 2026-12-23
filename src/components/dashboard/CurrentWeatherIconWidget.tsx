@@ -7,7 +7,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import type { WidgetConfig } from '@/types/dashboard';
 import type { HACallServiceMessage } from '@/types/home-assistant';
 import { cn } from '@/lib/utils';
-import { runWidgetTargetAction, runActionSequence } from '@/lib/widgetActions';
+import { runWidgetTargetAction, runActionSequence, runStepValueAction } from '@/lib/widgetActions';
 import { goToDashboardPage } from '@/stores/dashboardPagesStore';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { format } from 'date-fns';
@@ -299,6 +299,10 @@ export const CurrentWeatherIconWidget: React.FC<CurrentWeatherIconWidgetProps> =
 
     // Widget-targeting actions (show/hide/toggle, flip) share one helper.
     if (runWidgetTargetAction({ ...widget, actionType: widget.buttonActionType })) return;
+    if (widget.buttonActionType === 'stepValue') {
+      runStepValueAction(widget, { callService, defaultConnectionId: widget.haConnectionId || null });
+      return;
+    }
 
     if (widget.buttonActionType === 'navigateToDashboard' && widget.targetDashboardId && onInitiateNavigation) {
       let targetUrl = `/dashboard/${widget.targetDashboardId}`;

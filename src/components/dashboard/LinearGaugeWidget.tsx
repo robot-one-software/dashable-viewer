@@ -10,6 +10,8 @@ import { useEntityStore } from '@/stores/entityStore';
 import { useHomeAssistant } from '@/hooks/useHomeAssistant';
 import { useSpring } from 'framer-motion';
 import { colorAtValue } from '@/lib/gaugeColor';
+import { lapHead } from '@/lib/radialGauge';
+import { useEntityExtras } from '@/hooks/useEntityExtras';
 import { resolveWidgetNumber, timeValueTick, timeValueUnitLabel, isLiveTimeMode } from '@/lib/timeValue';
 import { useNow } from '@/hooks/useNow';
 import {
@@ -75,7 +77,7 @@ export const LinearGaugeWidget: React.FC<LinearGaugeWidgetProps> = ({
   }, [widget, conditionOverrides]);
 
   // --- Config with defaults ---
-  const entity = widget.entityId ? effectiveEntities[widget.entityId] : null;
+  const entity = useEntityExtras(widget.entityId ? effectiveEntities[widget.entityId] : null, widget.entityId, widget.valueAttributePath);
   const rawValue = getNestedValueFromPath(entity, widget.valueAttributePath || 'state');
   const now = useNow(timeValueTick(widget, widget.linearGaugeDecimals ?? 0));
   const liveTime = isLiveTimeMode(widget.valueTimeMode);
@@ -115,9 +117,30 @@ export const LinearGaugeWidget: React.FC<LinearGaugeWidgetProps> = ({
   useEffect(() => springValue.on('change', latest => setDisplayValue(latest)), [springValue]);
 
   const range = maxValue - minValue;
-  const fraction = range > 0 ? Math.max(0, Math.min(1, (displayValue - minValue) / range)) : 0;
+  const rawFraction = range > 0 ? Math.max(0, (displayValue - minValue) / range) : 0;
+  const fraction = Math.min(1, rawFraction);
+  const overflowMode = widget.linearGaugeOverflow || 'stop';
+  const isOver = rawFraction > 1;
   // Colour follows the SPRING value, so it morphs through the ranges with the motion.
-  const currentColor = colorAtValue(displayValue, minValue, baseColor, segments);
+  const currentColor = isOver && overflowMode === 'color'
+    ? (widget.linearGaugeOverflowColor || '#f87171')
+    : colorAtValue(displayValue, minValue, baseColor, segments);
+
+  // Markers: a goal line, a low-to-high band and a second value. Each reads a
+  // fixed number or another entity, placed on the same min-to-max scale.
+  const readNumber = (entityId: string | undefined, fixed: number | undefined): number | null => {
+    if (entityId) {
+      const n = parseFloat(String(effectiveEntities[entityId]?.state));
+      return isNaN(n) ? null : n;
+    }
+    return typeof fixed === 'number' && !isNaN(fixed) ? fixed : null;
+  };
+  const onScale = (v: number) => (range > 0 ? Math.max(0, Math.min(1, (v - minValue) / range)) : 0);
+  const goalValue = readNumber(widget.linearGaugeGoalEntityId, widget.linearGaugeGoalValue);
+  const bandLow = readNumber(widget.linearGaugeRangeLowEntityId, widget.linearGaugeRangeLow);
+  const bandHigh = readNumber(widget.linearGaugeRangeHighEntityId, widget.linearGaugeRangeHigh);
+  const compareValue = readNumber(widget.linearGaugeCompareEntityId, undefined);
+  const compareColor = widget.linearGaugeCompareColor || 'rgba(255,255,255,0.55)';
 
   // Spectrum gradient across the full scale, built from the same blend model.
   const spectrumGradient = useMemo(() => {
@@ -203,6 +226,79 @@ export const LinearGaugeWidget: React.FC<LinearGaugeWidgetProps> = ({
             />
           </div>
         ))}
+      </div>
+    );
+  };
+
+  /** The low-to-high band. Drawn before the bar so the bar sits on top of it. */
+  const renderBand = () => {
+    if (bandLow === null || bandHigh === null) return null;
+    const lo = onScale(Math.min(bandLow, bandHigh)), hi = onScale(Math.max(bandLow, bandHigh));
+    if (hi <= lo) return null;
+    return (
+      <div
+        className="absolute pointer-events-none"
+        style={{
+          ...(isHorizontal
+            ? { left: `${lo * 100}%`, width: `${(hi - lo) * 100}%`, top: -3, bottom: -3 }
+            : { bottom: `${lo * 100}%`, height: `${(hi - lo) * 100}%`, left: -3, right: -3 }),
+          borderRadius: rounded ? 999 : 3,
+          background: widget.linearGaugeRangeColor || 'rgba(255,255,255,0.16)',
+        }}
+      />
+    );
+  };
+
+  /** What sits on top of the bar: the second lap past the maximum, and the goal line. */
+  const renderMarkers = () => {
+    const head = isOver && overflowMode === 'lap' && styleMode === 'solid' ? lapHead(rawFraction) : 0;
+    const lapColor = colorMode === 'spectrum' ? colorAtValue(maxValue, minValue, baseColor, segments) : currentColor;
+    return (
+      <>
+        {head > 0 && (
+          <div
+            className="absolute pointer-events-none"
+            style={{
+              ...(isHorizontal
+                ? { left: 0, top: 0, bottom: 0, width: `${head * 100}%` }
+                : { left: 0, right: 0, bottom: 0, height: `${head * 100}%` }),
+              borderRadius: barRadius,
+              // The second lap is a lighter tone of the bar, with a shadow where it leads.
+              background: `linear-gradient(rgba(255,255,255,0.32), rgba(255,255,255,0.32)), ${lapColor}`,
+              boxShadow: isHorizontal ? '3px 0 8px rgba(0,0,0,0.55)' : '0 -3px 8px rgba(0,0,0,0.55)',
+            }}
+          />
+        )}
+        {goalValue !== null && (
+          <div
+            className="absolute pointer-events-none"
+            style={{
+              ...(isHorizontal
+                ? { left: `calc(${onScale(goalValue) * 100}% - 1px)`, top: -4, bottom: -4, width: 2 }
+                : { bottom: `calc(${onScale(goalValue) * 100}% - 1px)`, left: -4, right: -4, height: 2 }),
+              borderRadius: 1,
+              background: widget.linearGaugeGoalColor || 'rgba(255,255,255,0.92)',
+              boxShadow: '0 0 0 1px rgba(0,0,0,0.25)',
+            }}
+          />
+        )}
+      </>
+    );
+  };
+
+  /** The second value: a thin line beside the bar on the same scale. */
+  const renderCompare = () => {
+    if (compareValue === null) return null;
+    const f = onScale(compareValue);
+    return (
+      <div
+        className="relative overflow-hidden"
+        style={isHorizontal ? { width: '100%', height: 4, borderRadius: 2, background: trackColor, flex: 'none' } : { height: '100%', width: 4, borderRadius: 2, background: trackColor, flex: 'none' }}
+      >
+        <div
+          className="absolute"
+          style={isHorizontal ? { left: 0, top: 0, bottom: 0, width: `${f * 100}%`, borderRadius: 2, background: compareColor } : { left: 0, right: 0, bottom: 0, height: `${f * 100}%`, borderRadius: 2, background: compareColor }}
+        />
       </div>
     );
   };
@@ -337,15 +433,17 @@ export const LinearGaugeWidget: React.FC<LinearGaugeWidgetProps> = ({
               <div className="flex items-baseline justify-between gap-2">{labelEl}<span className="ml-auto">{valueEl}</span></div>
             )}
             <div className="w-full flex-1 flex items-center" style={{ minHeight: 6 }}>
-              <div className="w-full" style={{ height: `${thicknessPct}%` }}>{renderBar()}</div>
+              <div className="w-full relative" style={{ height: `${thicknessPct}%` }}>{renderBand()}{renderBar()}{renderMarkers()}</div>
             </div>
+            {renderCompare()}
             {renderTicks()}
           </div>
         ) : (
           <div className="w-full h-full flex flex-col items-center" style={{ gap: 5 }}>
             {labelEl}
             <div className="flex-1 w-full flex justify-center items-stretch" style={{ minHeight: 0, gap: 4 }}>
-              <div className="h-full" style={{ width: `${thicknessPct * 0.4}%`, minWidth: 8, maxWidth: '60%' }}>{renderBar()}</div>
+              <div className="h-full relative" style={{ width: `${thicknessPct * 0.4}%`, minWidth: 8, maxWidth: '60%' }}>{renderBand()}{renderBar()}{renderMarkers()}</div>
+              {renderCompare()}
               {renderTicks()}
             </div>
             {valueEl}

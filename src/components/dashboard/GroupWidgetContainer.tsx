@@ -8,6 +8,7 @@ import type { DisplayEntity, HACallServiceMessage } from '@/types/home-assistant
 import { cn } from '@/lib/utils';
 import { useConditionOverrides } from '@/hooks/useConditionOverrides';
 import { conditionsHaveShowRules } from '@/lib/conditions';
+import { resolveColorBindings } from '@/lib/colorBindings';
 // Import all known widget components
 import { LabelWidget } from './LabelWidget';
 import { EntityValueWidget } from './EntityValueWidget';
@@ -21,7 +22,6 @@ import { LightSourceWidget } from './LightSourceWidget';
 import { VectorDrawingWidget } from './VectorDrawingWidget';
 import { SliderWidget } from './SliderWidget';
 import { MediaPlayerWidget } from './MediaPlayerWidget';
-import { GaugeWidget } from './GaugeWidget';
 import { WeatherForecastWidget } from './WeatherForecastWidget';
 import { DigitalClockWidget } from './DigitalClockWidget';
 import { DigitalDateWidget } from './DigitalDateWidget';
@@ -35,7 +35,13 @@ import { ThermostatWidget } from './ThermostatWidget';
 import { RoundThermostatWidget } from './RoundThermostatWidget';
 import { CurrentAndForecastWeatherWidget } from './CurrentAndForecastWeatherWidget';
 import { AnimatedWeatherWidget } from './AnimatedWeatherWidget';
-import { RadialProgressWidget } from './RadialProgressWidget';
+import { RadialGaugeWidget } from './RadialGaugeWidget';
+import { TrendWidget } from './TrendWidget';
+import { BreakdownWidget } from './BreakdownWidget';
+import { SpeakerGroupWidget } from './SpeakerGroupWidget';
+import { MusicBrowserWidget } from './MusicBrowserWidget';
+import { StatusGridWidget } from './StatusGridWidget';
+import { ChartWidget } from './ChartWidget';
 import { LinearGaugeWidget } from './LinearGaugeWidget';
 import { ColorLightWidget } from './ColorLightWidget';
 import { InsightGraphWidget } from './InsightGraphWidget';
@@ -246,6 +252,23 @@ const GroupWidgetContainerComponent: React.FC<GroupWidgetContainerProps> = ({
     ? targetChildIds.map(id => allWidgets.find(w => w.id === id)).filter((w): w is WidgetConfig => !!w)
     : [];
 
+  // Colours that follow an entity, for the parts of the group: a nested part
+  // is not drawn by WidgetRenderer, which does this for top-level widgets. A
+  // part keeps its identity until one of its colours changes.
+  const paintCache = React.useRef(new Map<string, { base: WidgetConfig; key: string; painted: WidgetConfig }>());
+  const paintedChildren = childWidgets.map(child => {
+    if (!child.colorBindings?.length) return child;
+    const connId = child.haConnectionId || activeConnectionDetails?.id;
+    const colours = resolveColorBindings(child.colorBindings, (connId ? entitiesByConnection.get(connId) : undefined) ?? entities ?? {}, child.entityId);
+    if (!colours) return child;
+    const key = JSON.stringify(colours);
+    const hit = paintCache.current.get(child.id);
+    if (hit && hit.base === child && hit.key === key) return hit.painted;
+    const painted = { ...child, ...colours } as WidgetConfig;
+    paintCache.current.set(child.id, { base: child, key, painted });
+    return painted;
+  });
+
   // Auto-hide: the group watches its own entityId and hides after a quiet
   // period, like Entity Value (shared hook).
   const watchConnId = widget.haConnectionId || activeConnectionDetails?.id;
@@ -368,7 +391,7 @@ const GroupWidgetContainerComponent: React.FC<GroupWidgetContainerProps> = ({
             isEditing && "pointer-events-none"
           )}
         >
-          {childWidgets.map(childWidget => {
+          {paintedChildren.map(childWidget => {
             const key = childWidget.id;
             const childIsDimmed = passDownIsDimmed;
             const renderGated = (rendered: React.ReactNode) => (
@@ -415,7 +438,14 @@ const GroupWidgetContainerComponent: React.FC<GroupWidgetContainerProps> = ({
               case 'slider-widget': return <SliderWidget key={key} {...haInteractiveProps} entities={entities} />;
               case 'media-player-widget': return <MediaPlayerWidget key={key} {...haInteractiveProps} entities={entities} haBaseUrlProp={haBaseUrlProp} />;
               case 'media-preset': return <MediaPresetWidget key={key} {...commonProps} />;
-              case 'gauge-widget': return <GaugeWidget key={key} {...haInteractiveProps} entities={entities} onUpdateWidgetConfig={onUpdateWidgetConfig} />;
+              case 'gauge-widget':
+            case 'radial-gauge-widget': return <RadialGaugeWidget key={key} {...haInteractiveProps} entities={entities} />;
+            case 'trend-widget': return <TrendWidget key={key} {...commonProps} entities={entities} />;
+            case 'breakdown-widget': return <BreakdownWidget key={key} {...commonProps} entities={entities} />;
+            case 'speaker-group-widget': return <SpeakerGroupWidget key={key} {...haInteractiveProps} entities={entities} />;
+            case 'music-browser-widget': return <MusicBrowserWidget key={key} {...haInteractiveProps} entities={entities} haBaseUrlProp={haBaseUrlProp} />;
+            case 'status-grid-widget': return <StatusGridWidget key={key} {...commonProps} entities={entities} />;
+            case 'chart-widget': return <ChartWidget key={key} {...commonProps} entities={entities} />;
               case 'weather-forecast-widget': return <WeatherForecastWidget key={key} {...commonProps} />;
               case 'digital-clock-widget': return <DigitalClockWidget key={key} {...commonProps} />;
               case 'digital-date-widget': return <DigitalDateWidget key={key} {...commonProps} />;
@@ -431,7 +461,7 @@ const GroupWidgetContainerComponent: React.FC<GroupWidgetContainerProps> = ({
               case 'round-thermostat': return <RoundThermostatWidget key={key} {...haInteractiveProps} />;
               case 'current-and-forecast-weather-widget': return <CurrentAndForecastWeatherWidget key={key} {...commonProps} />;
               case 'animated-weather-widget': return <AnimatedWeatherWidget key={key} {...haInteractiveProps} />;
-              case 'radial-progress-widget': return <RadialProgressWidget key={key} {...haInteractiveProps} entities={entities} />;
+              case 'radial-progress-widget': return <RadialGaugeWidget key={key} {...haInteractiveProps} entities={entities} />;
               case 'linear-gauge-widget': return <LinearGaugeWidget key={key} {...haInteractiveProps} entities={entities} />;
               case 'ha-history-line-chart-widget': return <HaHistoryLineChartWidget key={key} {...commonProps} />;
               case 'button-widget': return <ButtonWidget key={key} {...haInteractiveProps} onInitiateNavigation={onInitiateNavigation} />;

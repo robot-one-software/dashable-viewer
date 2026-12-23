@@ -9,7 +9,7 @@ import { useCallback, useMemo, useState } from 'react';
 import type { WidgetConfig, ConditionConfig, ActionToggleTarget } from '@/types/dashboard';
 import type { DisplayEntity, HACallServiceMessage } from '@/types/home-assistant';
 import { cn } from '@/lib/utils';
-import { runWidgetTargetAction, runActionSequence } from '@/lib/widgetActions';
+import { runWidgetTargetAction, runActionSequence, runStepValueAction } from '@/lib/widgetActions';
 import { Button as ShadcnButton } from '@/components/ui/button';
 import { GripVertical, AlertTriangle } from 'lucide-react';
 import { useDashboardStore } from '@/stores/dashboardStore';
@@ -146,6 +146,10 @@ export const ButtonWidget: React.FC<ButtonWidgetProps> = ({
 
     // Widget-targeting actions (show/hide/toggle, flip) are handled by a shared helper.
     if (runWidgetTargetAction({ ...widget, actionType: widget.buttonActionType })) return;
+    if (widget.buttonActionType === 'stepValue') {
+      runStepValueAction(widget, { callService, defaultConnectionId: widget.haConnectionId || null });
+      return;
+    }
 
     if (widget.buttonActionType === 'navigateToDashboard' && widget.targetDashboardId && onInitiateNavigation) {
       let targetUrl = `/dashboard/${widget.targetDashboardId}`;

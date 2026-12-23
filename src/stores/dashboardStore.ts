@@ -8,6 +8,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { nanoid } from 'nanoid';
 import { stripOwnEntities, findConditionOverrides, patchConditionOverrides, seedPositionOverride } from '@/lib/conditions';
+import { splitStatePatch } from '@/lib/conditionState';
 import { commitFocusedField } from '@/lib/commitFocusedField';
 import { WIDGET_TEMPLATES } from '@/components/dashboard/widget-properties/properties-constants';
 import type { DashboardConfig, WidgetConfig, SavedWidgetConfig, ConditionalNavigationConfig, ConditionalVisibilityConfig, RefreshConfig, ConditionConfig, ConditionOverrides, TransformConfig, CollectionConfig } from '@/types/dashboard';
@@ -207,6 +208,13 @@ interface DashboardState {
   conditionCanvasEdit: { widgetId: string; ruleId: string; caseId?: string } | null;
   /** Start (seeding the override's x, y, width and height from the widget so it does not jump) or stop canvas editing. */
   setConditionCanvasEdit: (target: { widgetId: string; ruleId: string; caseId?: string } | null) => void;
+  /** Client-only: the rule (or case) the properties panel is editing in place. While set, the
+   * panel shows the widget as it is in that state and `updateWidget` writes the settings a rule
+   * can change to that rule instead of the widget. Implies a preview of it. */
+  conditionEditState: { widgetId: string; ruleId: string; caseId?: string } | null;
+  setConditionEditState: (target: { widgetId: string; ruleId: string; caseId?: string } | null) => void;
+  /** Client-only: bumped when an edit made in a state went to the widget itself (a setting rules cannot change). */
+  conditionEditSharedAt: number;
   /** Merge `patch` into one rule's (or case's) overrides on a widget. */
   updateConditionOverrides: (widgetId: string, ruleId: string, caseId: string | undefined, patch: Partial<ConditionOverrides>) => void;
   updateRefreshConfig: (config: Partial<RefreshConfig>) => void;
@@ -373,6 +381,8 @@ export const useDashboardStore = create<DashboardState>()(
       actionVisibilityOverrides: new Map<string, boolean>(),
       conditionPreview: null,
       conditionCanvasEdit: null,
+      conditionEditState: null,
+      conditionEditSharedAt: 0,
       flipCommands: new Map<string, { nonce: number; backSeconds?: number; targetView?: number | 'next' | 'prev'; at: number }>(),
       countdownCommands: new Map<string, { nonce: number; seconds: number; at: number }>(),
       kioskUnlockedUntil: null,
@@ -397,8 +407,11 @@ export const useDashboardStore = create<DashboardState>()(
       clearWidgetSelection: () => { commitFocusedField(); set({ selectedWidgetIds: [] }); get()._endCanvasEditUnlessSelected(); },
       // A canvas edit lives only while its widget is the single selected one.
       _endCanvasEditUnlessSelected: () => {
-        const { conditionCanvasEdit: edit, selectedWidgetIds } = get();
-        if (edit && !(selectedWidgetIds.length === 1 && selectedWidgetIds[0] === edit.widgetId)) set({ conditionCanvasEdit: null });
+        const { conditionCanvasEdit: edit, conditionEditState: editState, selectedWidgetIds } = get();
+        const only = selectedWidgetIds.length === 1 ? selectedWidgetIds[0] : null;
+        if (edit && edit.widgetId !== only) set({ conditionCanvasEdit: null });
+        // Editing a state in place ends with the selection, and its preview with it.
+        if (editState && editState.widgetId !== only) get().setConditionEditState(null);
       },
 
 
@@ -409,6 +422,20 @@ export const useDashboardStore = create<DashboardState>()(
       // In create():
       // ...
       updateWidget: (widgetId, updates) => {
+        // A state picked on the properties panel's state bar: the settings a rule
+        // can change go to that rule (or case), everything else to the widget.
+        const editState = get().conditionEditState;
+        if (editState && editState.widgetId === widgetId) {
+          const target = get().dashboardConfig?.widgets.find(w => w.id === widgetId);
+          const current = target ? findConditionOverrides(target.conditionalStylingConfigs, editState.ruleId, editState.caseId) : null;
+          if (target && current) {
+            const { rule, base } = splitStatePatch(target.type, updates as Record<string, unknown>, current);
+            if (Object.keys(rule).length > 0) get().updateConditionOverrides(widgetId, editState.ruleId, editState.caseId, rule);
+            if (Object.keys(base).length === 0) return;
+            updates = base as Partial<WidgetConfig>;
+            if (Object.keys(base).some(k => !k.startsWith('conditionalStyling'))) set({ conditionEditSharedAt: Date.now() });
+          }
+        }
         // Coalesce rapid edits to one widget (slider drag, typing) into a
         // single undo step; a no-op when not in edit mode.
         get().pushUndoSnapshot(`update:${widgetId}`);
@@ -1523,8 +1550,27 @@ export const useDashboardStore = create<DashboardState>()(
         const same = (a: { widgetId: string; ruleId: string; caseId?: string } | null, b: typeof a) =>
           a === b || (!!a && !!b && a.widgetId === b.widgetId && a.ruleId === b.ruleId && a.caseId === b.caseId);
         if (same(cur, preview)) return;
-        // A canvas edit only makes sense while its rule is the one previewed.
-        set({ conditionPreview: preview, ...(edit && !same(edit, preview) ? { conditionCanvasEdit: null } : {}) });
+        // A canvas edit, and editing a state in place, only make sense while their rule is the one previewed.
+        const editState = get().conditionEditState;
+        set({
+          conditionPreview: preview,
+          ...(edit && !same(edit, preview) ? { conditionCanvasEdit: null } : {}),
+          ...(editState && !same(editState, preview) ? { conditionEditState: null } : {}),
+        });
+      },
+      setConditionEditState: (target) => {
+        const cur = get().conditionEditState;
+        if (!target) {
+          if (!cur) return;
+          set({ conditionEditState: null, conditionCanvasEdit: null, conditionPreview: null });
+          return;
+        }
+        const widget = get().dashboardConfig?.widgets.find(w => w.id === target.widgetId);
+        const overrides = widget ? findConditionOverrides(widget.conditionalStylingConfigs, target.ruleId, target.caseId) : null;
+        if (!widget || !overrides) return;
+        // Where the state already moves the widget, canvas drags and resizes edit that position too.
+        const moves = ['x', 'y', 'width', 'height'].some(k => (overrides as Record<string, unknown>)[k] !== undefined);
+        set({ conditionEditState: target, conditionPreview: target, conditionCanvasEdit: moves ? target : null });
       },
       setConditionCanvasEdit: (target) => {
         if (!target) {
@@ -1686,7 +1732,7 @@ export const useDashboardStore = create<DashboardState>()(
       },
       exitEditMode: () => {
         get().flushSave(); // Flush any pending changes before exiting.
-        set({ isEditing: false, isAppFullScreenMode: true, editingGroupId: null, hiddenWidgetIds: new Set(), conditionCanvasEdit: null, conditionPreview: null });
+        set({ isEditing: false, isAppFullScreenMode: true, editingGroupId: null, hiddenWidgetIds: new Set(), conditionCanvasEdit: null, conditionPreview: null, conditionEditState: null });
       },
       enterGroupEditMode: (groupId) => {
         const state = get();

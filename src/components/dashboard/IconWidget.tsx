@@ -5,7 +5,7 @@ import type React from 'react';
 import { useMemo } from 'react';
 import type { WidgetConfig } from '@/types/dashboard';
 import { cn } from '@/lib/utils';
-import { runWidgetTargetAction, runActionSequence } from '@/lib/widgetActions';
+import { runWidgetTargetAction, runActionSequence, runStepValueAction } from '@/lib/widgetActions';
 import { GripVertical, Smile } from 'lucide-react';
 import { icons } from '@/components/icons';
 import { DEFAULT_ANIMATION_TYPE, DEFAULT_ANIMATION_DURATION, DEFAULT_ROTATION_SPEED, DEFAULT_ICON_COLOR, DEFAULT_ICON_FILL_COLOR, DEFAULT_ICON_NAME, DEFAULT_ICON_SIZE_PX, DEFAULT_BACKGROUND_COLOR } from './widget-properties/properties-constants';
@@ -50,6 +50,10 @@ export const IconWidget: React.FC<IconWidgetProps> = ({
       return;
     }
     if (runWidgetTargetAction({ ...widget, actionType: widget.buttonActionType })) return;
+    if (widget.buttonActionType === 'stepValue') {
+      runStepValueAction(widget, { callService, defaultConnectionId: widget.haConnectionId || null });
+      return;
+    }
     if (widget.buttonActionType === 'goToPage') {
       goToDashboardPage(widget.targetPage ?? 'next');
     } else if (widget.buttonActionType === 'navigateToDashboard' && widget.targetDashboardId && onInitiateNavigation) {

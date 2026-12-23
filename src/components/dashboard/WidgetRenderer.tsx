@@ -3,7 +3,8 @@
 import React, { useMemo } from 'react';
 import type { WidgetConfig } from '@/types/dashboard';
 import type { HACallServiceMessage, DisplayEntity } from '@/types/home-assistant';
-import { useConditionOverrides } from '@/hooks/useConditionOverrides';
+import { useConditionOverridesDetailed } from '@/hooks/useConditionOverrides';
+import { resolveColorBindings } from '@/lib/colorBindings';
 import { applyUniversalOverrides, conditionsHaveShowRules } from '@/lib/conditions';
 
 // Import all known widget components
@@ -25,7 +26,6 @@ import { LightSourceWidget } from './LightSourceWidget';
 import { VectorDrawingWidget } from './VectorDrawingWidget';
 import { SliderWidget } from './SliderWidget';
 import { MediaPlayerWidget } from './MediaPlayerWidget';
-import { GaugeWidget } from './GaugeWidget';
 import { WeatherForecastWidget } from './WeatherForecastWidget';
 import { DigitalClockWidget } from './DigitalClockWidget';
 import { DigitalDateWidget } from './DigitalDateWidget';
@@ -41,7 +41,13 @@ import { ThermostatWidget } from './ThermostatWidget';
 import { RoundThermostatWidget } from './RoundThermostatWidget';
 import { CurrentAndForecastWeatherWidget } from './CurrentAndForecastWeatherWidget';
 import { AnimatedWeatherWidget } from './AnimatedWeatherWidget';
-import { RadialProgressWidget } from './RadialProgressWidget';
+import { RadialGaugeWidget } from './RadialGaugeWidget';
+import { TrendWidget } from './TrendWidget';
+import { BreakdownWidget } from './BreakdownWidget';
+import { SpeakerGroupWidget } from './SpeakerGroupWidget';
+import { MusicBrowserWidget } from './MusicBrowserWidget';
+import { StatusGridWidget } from './StatusGridWidget';
+import { ChartWidget } from './ChartWidget';
 import { LinearGaugeWidget } from './LinearGaugeWidget';
 import { HaHistoryLineChartWidget } from './HaHistoryLineChartWidget';
 import { InsightGraphWidget } from './InsightGraphWidget';
@@ -159,8 +165,14 @@ export function WidgetRenderer({
     // types without their own conditional code honour them too; hide/show are
     // decided below. Widgets with their own merge code re-read the same list
     // through the same hook, which is memoised per widget.
-    const matchedConditions = useConditionOverrides(widget);
-    const styledWidget = useMemo(() => applyUniversalOverrides(widget, matchedConditions), [widget, matchedConditions]);
+    const { matched: matchedConditions, entities: conditionEntities } = useConditionOverridesDetailed(widget);
+    // Colours that follow an entity come first, so a matching rule still wins.
+    // Keyed by the resolved colours: the config the widget receives changes
+    // only when one of them does, not on every entity update.
+    const boundColors = widget.colorBindings?.length ? resolveColorBindings(widget.colorBindings, conditionEntities, widget.entityId) : null;
+    const boundKey = boundColors ? JSON.stringify(boundColors) : '';
+    const colouredWidget = useMemo(() => (boundKey ? { ...widget, ...(JSON.parse(boundKey) as Partial<WidgetConfig>) } : widget), [widget, boundKey]);
+    const styledWidget = useMemo(() => applyUniversalOverrides(colouredWidget, matchedConditions), [colouredWidget, matchedConditions]);
     // While the panel previews one of this widget's rules, the selection ring
     // hugs the box the preview draws (its position override), not the stored one.
     const previewed = useDashboardStore(state => state.conditionPreview?.widgetId === widget.id);
@@ -235,7 +247,14 @@ export function WidgetRenderer({
             case 'slider-widget': return <SliderWidget key={key} {...haInteractiveProps} entities={entities} />;
             case 'media-player-widget': return <MediaPlayerWidget key={key} {...haInteractiveProps} entities={entities} haBaseUrlProp={haBaseUrlProp} />;
             case 'media-preset': return <MediaPresetWidget key={key} {...commonProps} />;
-            case 'gauge-widget': return <GaugeWidget key={key} {...haInteractiveProps} entities={entities} onUpdateWidgetConfig={onUpdateWidgetConfig} />;
+            case 'gauge-widget':
+            case 'radial-gauge-widget': return <RadialGaugeWidget key={key} {...haInteractiveProps} entities={entities} />;
+            case 'trend-widget': return <TrendWidget key={key} {...commonProps} entities={entities} />;
+            case 'breakdown-widget': return <BreakdownWidget key={key} {...commonProps} entities={entities} />;
+            case 'speaker-group-widget': return <SpeakerGroupWidget key={key} {...haInteractiveProps} entities={entities} />;
+            case 'music-browser-widget': return <MusicBrowserWidget key={key} {...haInteractiveProps} entities={entities} haBaseUrlProp={haBaseUrlProp} />;
+            case 'status-grid-widget': return <StatusGridWidget key={key} {...commonProps} entities={entities} />;
+            case 'chart-widget': return <ChartWidget key={key} {...commonProps} entities={entities} />;
             case 'weather-forecast-widget': return <WeatherForecastWidget key={key} {...haInteractiveProps} onInitiateNavigation={onInitiateNavigation} />;
             case 'digital-clock-widget': return <DigitalClockWidget key={key} {...haInteractiveProps} onInitiateNavigation={onInitiateNavigation} />;
             case 'digital-date-widget': return <DigitalDateWidget key={key} {...haInteractiveProps} onInitiateNavigation={onInitiateNavigation} />;
@@ -251,7 +270,7 @@ export function WidgetRenderer({
             case 'round-thermostat': return <RoundThermostatWidget key={key} {...haInteractiveProps} />;
             case 'current-and-forecast-weather-widget': return <CurrentAndForecastWeatherWidget key={key} {...haInteractiveProps} onInitiateNavigation={onInitiateNavigation} />;
             case 'animated-weather-widget': return <AnimatedWeatherWidget key={key} {...haInteractiveProps} onInitiateNavigation={onInitiateNavigation} />;
-            case 'radial-progress-widget': return <RadialProgressWidget key={key} {...haInteractiveProps} entities={entities} />;
+            case 'radial-progress-widget': return <RadialGaugeWidget key={key} {...haInteractiveProps} entities={entities} />;
             case 'linear-gauge-widget': return <LinearGaugeWidget key={key} {...haInteractiveProps} entities={entities} />;
             case 'ha-history-line-chart-widget': return <HaHistoryLineChartWidget key={key} {...commonProps} />;
             case 'insight-graph-widget': return <InsightGraphWidget key={key} {...commonProps} />;

@@ -17,6 +17,27 @@ const ENTITY_STRING_KEYS = new Set<string>([
 ]);
 const ENTITY_ARRAY_KEYS = new Set<string>(['additionalEntityIds']);
 
+// Fields added since that list was written do not all appear in it
+// (`weatherEntityId`, `compareEntityId`, `energyGridPowerEntity`,
+// `includeEntities`…). A field that was missed kept the author's own entity id
+// in a published bundle and was never offered to the installer to map, so any
+// key NAMED like an entity field counts when its value is SHAPED like an entity
+// id. The shape test is what makes the naming rule safe.
+const ENTITY_ID_SHAPE = /^[a-z0-9_]+\.[a-z0-9_]+$/;
+const ENTITY_KEY_NAME = /(?:^e|E)ntity(?:Id)?$/;
+const ENTITY_ARRAY_KEY_NAME = /(?:^e|E)ntityIds$|(?:^e|E)ntities$/;
+
+/** True when this key/value pair is one entity id. */
+const isEntityValue = (key: string, value: unknown): value is string =>
+  typeof value === 'string' && !!value
+  && (ENTITY_STRING_KEYS.has(key) || (ENTITY_KEY_NAME.test(key) && ENTITY_ID_SHAPE.test(value)));
+
+/** True when this key holds a list of entity ids. */
+const isEntityList = (key: string, value: unknown): value is unknown[] =>
+  Array.isArray(value)
+  && (ENTITY_ARRAY_KEYS.has(key)
+    || (ENTITY_ARRAY_KEY_NAME.test(key) && value.length > 0 && value.every(v => typeof v === 'string' && ENTITY_ID_SHAPE.test(v))));
+
 export type EntityUsageContext = 'data' | 'condition' | 'action' | 'calendar' | 'transform' | 'control';
 
 export interface EntityReference {
@@ -56,9 +77,9 @@ const visitEntityValues = (
   }
   if (node && typeof node === 'object') {
     for (const [key, value] of Object.entries(node)) {
-      if (ENTITY_STRING_KEYS.has(key) && typeof value === 'string' && value) {
+      if (isEntityValue(key, value)) {
         visit(value, node as Record<string, any>, key);
-      } else if (ENTITY_ARRAY_KEYS.has(key) && Array.isArray(value)) {
+      } else if (isEntityList(key, value)) {
         value.forEach(v => { if (typeof v === 'string' && v) visit(v, node as Record<string, any>, key); });
       } else {
         visitEntityValues(value, visit);
@@ -103,10 +124,11 @@ const rewriteEntityValues = (node: any, mapping: Record<string, string>): any =>
   if (node && typeof node === 'object') {
     const out: Record<string, any> = {};
     for (const [key, value] of Object.entries(node)) {
-      if (ENTITY_STRING_KEYS.has(key) && typeof value === 'string') {
+      if (isEntityValue(key, value)) {
         out[key] = mapping[value] ?? value;
-      } else if (ENTITY_ARRAY_KEYS.has(key) && Array.isArray(value)) {
-        out[key] = value.map(v => (typeof v === 'string' ? (mapping[v] ?? v) : v));
+      } else if (isEntityList(key, value)) {
+        // An entity mapped to nothing is taken out of a list rather than left as a blank entry.
+        out[key] = value.map(v => (typeof v === 'string' ? (mapping[v] ?? v) : v)).filter(v => v !== '');
       } else {
         out[key] = rewriteEntityValues(value, mapping);
       }

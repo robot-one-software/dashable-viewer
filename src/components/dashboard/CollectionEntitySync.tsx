@@ -24,6 +24,7 @@ import {
   extractCollection,
   processCollection,
   parseCollectionEntityId,
+  collectionSourceLoops,
   recordEntityId,
   COLLECTION_ENTITY_PREFIX,
   type RecordEntity,
@@ -76,6 +77,9 @@ export const CollectionEntitySync: React.FC<CollectionEntitySyncProps> = ({ widg
       sources.push({ id: editingCollection.widgetId, haConnectionId: editingCollection.haConnectionId, config: editingCollection.config });
     }
 
+    const sourceById = new Map(sources.map(s => [s.id, s.config.source.entityId]));
+    const sourceOf = (id: string) => sourceById.get(id);
+
     // connection id → widget id → record count published there
     const published = new Map<string, Map<string, number>>();
 
@@ -84,7 +88,11 @@ export const CollectionEntitySync: React.FC<CollectionEntitySyncProps> = ({ widg
       if (!connId) continue;
       const entities = entitiesByConnection.get(connId);
       if (!entities) continue;
-      const sourceEntity = src.config.source.entityId ? entities[src.config.source.entityId] : undefined;
+      // A collection pointed at its own records (the picker lists them under
+      // the source's name) would rebuild itself from what it just published,
+      // without end. It gets no source instead.
+      const loops = collectionSourceLoops(src.id, src.config.source.entityId, sourceOf);
+      const sourceEntity = !loops && src.config.source.entityId ? entities[src.config.source.entityId] : undefined;
       const isEditing = editingCollection?.widgetId === src.id;
       const wantPreview = isEditing ? previewIndex : (liveIndex.get(src.id) ?? 0);
 
@@ -100,7 +108,7 @@ export const CollectionEntitySync: React.FC<CollectionEntitySyncProps> = ({ widg
         const records = processCollection(extracted.records, src.config.transform);
         count = records.length;
         const preview = Math.min(wantPreview, Math.max(0, count - 1));
-        const sourceName = (sourceEntity?.attributes?.friendly_name as string | undefined) || src.config.source.entityId || 'Collection';
+        const sourceName = (sourceEntity?.attributes?.friendly_name as string | undefined) || (loops ? undefined : src.config.source.entityId) || 'Collection';
         const base = { count, stateField: src.config.source.stateField, idField: src.config.source.idField, sourceName, lastUpdated: sourceEntity?.last_updated };
         const upsert = (e: RecordEntity) => {
           if (sameEntity(entities[e.id], e)) return;

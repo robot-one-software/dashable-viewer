@@ -13,6 +13,8 @@ import { useMediaPairsStore } from '@/stores/mediaPairsStore';
 import { resolveMediaRef } from '@/lib/mediaDevicePairs';
 // Style Template Support - see src/lib/style-properties.ts for STYLE_PROPERTY_KEYS
 import { useStyleTemplate } from '@/hooks/useStyleTemplate';
+import { useEntityExtras } from '@/hooks/useEntityExtras';
+import { entityControl } from '@/lib/entityControl';
 import {
   getFriendlyNameHelper,
   getNestedValueFromPath,
@@ -117,8 +119,22 @@ export const SliderWidget: React.FC<SliderWidgetProps> = ({
   // actually active so the slider reads/controls the live speaker.
   const mediaPairs = useMediaPairsStore(s => s.pairs);
   const resolvedRef = useMemo(() => resolveMediaRef(widget.entityId, effectiveEntities, mediaPairs), [widget.entityId, effectiveEntities, mediaPairs]);
-  const entity = resolvedRef?.entity ?? null;
   const targetEntityId = resolvedRef?.entityId;
+  // A track's live position is read (and dragged) like any other value.
+  const entity = useEntityExtras(resolvedRef?.entity ?? null, targetEntityId, widget.valueAttributePath);
+
+  // The entity's own number, limits and "set it" call, for the kinds of entity
+  // this slider has no older rule for (thermostats, water heaters, humidifiers,
+  // counters, valves, a light's colour temperature, a track's position).
+  const control = useMemo(() => entityControl(entity, widget.valueAttributePath), [entity, widget.valueAttributePath]);
+  const range = useMemo(() => {
+    const own = widget.rangeFromEntity && control && Number.isFinite(control.min) && Number.isFinite(control.max) && control.max > control.min;
+    return {
+      min: own ? control.min : widget.minValue ?? DEFAULT_MIN_VALUE,
+      max: own ? control.max : widget.maxValue ?? DEFAULT_MAX_VALUE,
+      step: own ? control.step : widget.step ?? DEFAULT_STEP,
+    };
+  }, [widget.rangeFromEntity, widget.minValue, widget.maxValue, widget.step, control]);
 
   // Helper to resolve value with smart fallbacks (e.g. media_player volume_level)
   const resolveAutoFallbackValue = useCallback((ent: any, path?: string): number | null => {
@@ -206,7 +222,11 @@ export const SliderWidget: React.FC<SliderWidgetProps> = ({
       }
     }
 
-    // 3. Fallback to State (if numeric)
+    // 3. The entity's own settable number (a thermostat's target, and so on).
+    const own = entityControl(ent, p);
+    if (own && own.value !== null) return own.value;
+
+    // 4. Fallback to State (if numeric)
     const stateVal = parseFloat(ent.state);
     if (!isNaN(stateVal)) {
       console.log(`[SliderDebug] Fallback to state for ${ent.entity_id}: ${stateVal}`);
@@ -222,23 +242,21 @@ export const SliderWidget: React.FC<SliderWidgetProps> = ({
   });
 
   const [isDragging, setIsDragging] = useState(false);
-  const valueOnDragRef = useRef(currentValue ?? widget.minValue ?? DEFAULT_MIN_VALUE);
+  const valueOnDragRef = useRef(currentValue ?? range.min);
 
   useEffect(() => {
     if (entity && !isDragging) {
       const value = resolveAutoFallbackValue(entity, widget.valueAttributePath);
 
       if (value !== null) {
-        const min = widget.minValue ?? DEFAULT_MIN_VALUE;
-        const max = widget.maxValue ?? DEFAULT_MAX_VALUE;
-        const clamped = Math.min(max, Math.max(min, value));
+        const clamped = Math.min(range.max, Math.max(range.min, value));
         setCurrentValue(clamped);
         if (!isDragging) {
           valueOnDragRef.current = clamped;
         }
       }
     }
-  }, [entity, widget.valueAttributePath, widget.minValue, widget.maxValue, isDragging, resolveAutoFallbackValue]);
+  }, [entity, widget.valueAttributePath, range.min, range.max, isDragging, resolveAutoFallbackValue]);
 
   const conditionOverrides = useConditionOverrides(widget, effectiveEntities);
   const computedStylesAndState = useMemo(() => {
@@ -327,9 +345,7 @@ export const SliderWidget: React.FC<SliderWidgetProps> = ({
     let percentage = 0.5 + lx / localWidthScreen;
 
     percentage = Math.max(0, Math.min(1, percentage));
-    const min = widget.minValue ?? DEFAULT_MIN_VALUE;
-    const max = widget.maxValue ?? DEFAULT_MAX_VALUE;
-    const step = widget.step ?? DEFAULT_STEP;
+    const { min, max, step } = range;
     let rawValue = min + percentage * (max - min);
     let steppedValue = Math.round(rawValue / step) * step;
     if (step < 1) {
@@ -337,7 +353,7 @@ export const SliderWidget: React.FC<SliderWidgetProps> = ({
       steppedValue = parseFloat(steppedValue.toFixed(precision));
     }
     return Math.max(min, Math.min(max, steppedValue));
-  }, [widget.minValue, widget.maxValue, widget.step]);
+  }, [range]);
 
   const handleInteractionStart = useCallback((event: React.MouseEvent<HTMLDivElement> | React.TouchEvent<HTMLDivElement>) => {
     if (isEditing) return;
@@ -361,6 +377,17 @@ export const SliderWidget: React.FC<SliderWidgetProps> = ({
     if (!targetEntityId || !entity) return;
     const domain = entity.domain;
     const serviceDetails = getServiceCallDetails(domain, widget.valueAttributePath, targetEntityId);
+    const path = widget.valueAttributePath || '';
+    // The shared control table answers for everything the older rules below do
+    // not, and for the two paths they would get wrong.
+    if (!serviceDetails || path.startsWith('live.') || path.endsWith('color_temp_kelvin')) {
+      const call = control?.set(valueOnDragRef.current);
+      if (call) {
+        callService(widget.haConnectionId || null, call.domain, call.service, call.data, { entity_id: targetEntityId })
+          .catch(err => console.error("Error calling service from slider:", err));
+      }
+      return;
+    }
     if (serviceDetails) {
       const { service, attributeName, overrideDomain } = serviceDetails;
 
@@ -381,7 +408,7 @@ export const SliderWidget: React.FC<SliderWidgetProps> = ({
       callService(connectionIdToUse, domainToUse, service, serviceData, { entity_id: targetEntityId })
         .catch(err => console.error("Error calling service from slider:", err));
     }
-  }, [isDragging, targetEntityId, entity, widget.valueAttributePath, widget.haConnectionId, callService]);
+  }, [isDragging, targetEntityId, entity, control, widget.valueAttributePath, widget.haConnectionId, widget.maxValue, callService]);
 
   useEffect(() => {
     if (!isDragging) return;
@@ -404,8 +431,7 @@ export const SliderWidget: React.FC<SliderWidgetProps> = ({
     return null;
   }
 
-  const min = widget.minValue ?? DEFAULT_MIN_VALUE;
-  const max = widget.maxValue ?? DEFAULT_MAX_VALUE;
+  const { min, max } = range;
 
   // Calculate percentage, handling null state (treat as 0% or maintain layout but hide)
   const percentage = (currentValue !== null && max !== min)
@@ -479,7 +505,7 @@ export const SliderWidget: React.FC<SliderWidgetProps> = ({
               <span className="text-xs opacity-80 truncate max-w-full">
                 {currentValue !== null
                   ? (() => {
-                    const rawDisplay = currentValue.toFixed(widget.step && widget.step < 1 ? String(widget.step).split('.')[1]?.length || 2 : 0);
+                    const rawDisplay = currentValue.toFixed(range.step < 1 ? String(range.step).split('.')[1]?.length || 2 : 0);
                     if (widget.transforms && widget.transforms.length > 0) {
                       const transformedResult = applyTransforms(rawDisplay, widget.transforms, effectiveEntities);
                       if (typeof transformedResult === 'object' && transformedResult !== null && 'value' in transformedResult) {

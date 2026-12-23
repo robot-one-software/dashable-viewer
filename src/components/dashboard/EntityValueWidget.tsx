@@ -20,6 +20,8 @@ import { format } from 'date-fns';
 import { useAutoHide } from '@/hooks/useAutoHide';
 import { OverflowText } from './shared/OverflowText';
 import { useNow } from '@/hooks/useNow';
+import { useEntityExtras } from '@/hooks/useEntityExtras';
+import { isExtrasPath } from '@/lib/entityExtras';
 import { textFlowNeedsMeasure } from '@/lib/textFlow';
 import { useConditionOverrides } from '@/hooks/useConditionOverrides';
 import { pickTextStyle, mergeTextStyle, textStyleCss } from '@/lib/textStyle';
@@ -62,7 +64,9 @@ export const EntityValueWidget: React.FC<EntityValueWidgetProps> = ({
   // A `pair:<id>` virtual device resolves to whichever source is live, so the
   // value follows the active player.
   const mediaPairs = useMediaPairsStore(s => s.pairs);
-  const entity = resolveMediaRef(widget.entityId, effectiveEntities, mediaPairs)?.entity ?? null;
+  const reportedEntity = resolveMediaRef(widget.entityId, effectiveEntities, mediaPairs)?.entity ?? null;
+  // A track's live position and a weather forecast are read like any other value.
+  const entity = useEntityExtras(reportedEntity, reportedEntity?.id || widget.entityId, widget.valueAttributePath);
 
   // Inline sparkline: last N hours of numeric history behind the value, via
   // the WS history command (works in the cloud app AND the HA panel — the
@@ -153,7 +157,10 @@ export const EntityValueWidget: React.FC<EntityValueWidgetProps> = ({
 
     }
 
-    const rawValue = getNestedValueFromPath(entity, widget.valueAttributePath || 'state');
+    const readValue = getNestedValueFromPath(entity, widget.valueAttributePath || 'state');
+    // A forecast day the integration does not report, or a player with no
+    // track: show a dash, not the word "undefined".
+    const rawValue = (readValue === undefined || readValue === null) && isExtrasPath(widget.valueAttributePath) ? '–' : readValue;
     const transformedResult = applyTransforms(rawValue, widget.transforms, effectiveEntities, { unitOfMeasurement: entity?.attributes?.unit_of_measurement, nowMs: now });
 
     let displayValue: any;

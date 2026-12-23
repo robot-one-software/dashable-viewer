@@ -13,7 +13,9 @@ import type { DisplayEntity } from '@/types/home-assistant';
 import { useEntityStore } from '@/stores/entityStore';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { useHomeAssistant } from '@/hooks/useHomeAssistant';
-import { matchedConditions, nextConditionCheckMs, type ConditionContext } from '@/lib/conditions';
+import { conditionForecastSource, matchedConditions, nextConditionCheckMs, type ConditionContext } from '@/lib/conditions';
+import { labelForecast } from '@/lib/entityExtras';
+import { useHaForecast } from '@/stores/haForecastStore';
 
 const EMPTY: Record<string, DisplayEntity> = {};
 const NONE: MatchedCondition[] = [];
@@ -37,10 +39,23 @@ export function useConditionOverridesDetailed(widget: WidgetConfig, entities?: R
   const preview = useDashboardStore(s => s.conditionPreview);
 
   const connId = widget.haConnectionId || activeConnectionDetails?.id;
-  const resolved = entities ?? (connId ? entitiesByConnection.get(connId) : undefined) ?? EMPTY;
+  const reported = entities ?? (connId ? entitiesByConnection.get(connId) : undefined) ?? EMPTY;
 
   const enabled = !!widget.conditionalStylingEnabled && !!widget.conditionalStylingConfigs?.length;
   const rules = widget.conditionalStylingConfigs;
+
+  // A rule that reads a forecast value ("tomorrow's condition is rainy") needs
+  // the forecast, which Home Assistant does not report on the entity. Fetched
+  // only when a rule asks, and attached to that one entity.
+  const forecastSource = useMemo(() => (enabled ? conditionForecastSource(rules, widget.entityId) : null), [enabled, rules, widget.entityId]);
+  const { forecast: daily } = useHaForecast(forecastSource?.daily ? forecastSource.entityId : undefined, 'daily');
+  const { forecast: hourly } = useHaForecast(forecastSource?.hourly ? forecastSource.entityId : undefined, 'hourly');
+  const resolved = useMemo(() => {
+    const entity = forecastSource ? reported[forecastSource.entityId] : undefined;
+    if (!forecastSource || !entity) return reported;
+    const nowMs = Date.now();
+    return { ...reported, [forecastSource.entityId]: { ...entity, forecast: { daily: labelForecast(daily, nowMs), hourly: labelForecast(hourly, nowMs) } } as DisplayEntity };
+  }, [reported, forecastSource, daily, hourly]);
   const forced = preview && preview.widgetId === widget.id ? { ruleId: preview.ruleId, caseId: preview.caseId } : null;
 
   // Bumped by the timer so time-sensitive rules are re-evaluated on schedule.

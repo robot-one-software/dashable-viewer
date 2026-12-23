@@ -1,6 +1,8 @@
 import { useDashboardStore } from '@/stores/dashboardStore';
 import type { VisualBoxAction, WidgetConfig } from '@/types/dashboard';
 import { goToDashboardPage } from '@/stores/dashboardPagesStore';
+import { useEntityStore } from '@/stores/entityStore';
+import { stepCall } from '@/lib/entityControl';
 
 export interface ActionSequenceContext {
   /** The widget's callService (connection id first, like everywhere else). */
@@ -19,6 +21,47 @@ const toggleOriginalStates = new Map<string, { x: number; y: number; width: numb
 // ignored (so a double-tap can't fire a garage action twice).
 const runningSequences = new Set<string>();
 
+// A step button is tapped faster than Home Assistant reports back: three taps
+// on "+" must add three steps, not one three times. Each step remembers what it
+// sent, and a tap within this window steps from that instead of the stale state.
+const STEP_MEMORY_MS = 2500;
+const recentSteps = new Map<string, { value: number; at: number }>();
+
+/** Fields (from a WidgetConfig single-action or a VisualBoxAction) of a step. */
+export interface StepValueActionConfig {
+  haConnectionId?: string;
+  stepEntityId?: string;
+  stepAttributePath?: string;
+  stepAmount?: number;
+  stepMin?: number;
+  stepMax?: number;
+}
+
+/** Raise or lower an entity's number by the step's amount. */
+export function runStepValueAction(cfg: StepValueActionConfig, ctx: ActionSequenceContext): void {
+  const entityId = cfg.stepEntityId;
+  if (!entityId || !ctx.callService) return;
+  const connectionId = cfg.haConnectionId || ctx.defaultConnectionId || null;
+  const byConnection = useEntityStore.getState().entitiesByConnection;
+  // No connection named: the entity is on whichever one knows it.
+  const entity = connectionId
+    ? byConnection.get(connectionId)?.[entityId]
+    : [...byConnection.values()].map(entities => entities[entityId]).find(Boolean);
+  if (!entity) return;
+  const key = `${connectionId ?? ''}|${entityId}|${cfg.stepAttributePath ?? ''}`;
+  const recent = recentSteps.get(key);
+  const result = stepCall(entity, Number(cfg.stepAmount ?? 1), {
+    path: cfg.stepAttributePath,
+    min: cfg.stepMin,
+    max: cfg.stepMax,
+    from: recent && Date.now() - recent.at < STEP_MEMORY_MS ? recent.value : undefined,
+  });
+  if (!result) return;
+  recentSteps.set(key, { value: result.value, at: Date.now() });
+  ctx.callService(connectionId, result.call.domain, result.call.service, result.call.data, { entity_id: entityId })
+    .catch(err => { recentSteps.delete(key); console.error('[actions] Step failed:', err); });
+}
+
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
 /** Execute one non-wait action step. */
@@ -26,6 +69,9 @@ const runStep = (action: VisualBoxAction, ctx: ActionSequenceContext): void => {
   if (runWidgetTargetAction(action)) return;
   const store = useDashboardStore.getState();
   switch (action.actionType) {
+    case 'stepValue':
+      runStepValueAction(action, ctx);
+      break;
     case 'goToPage':
       goToDashboardPage(action.targetPage ?? 'next');
       break;

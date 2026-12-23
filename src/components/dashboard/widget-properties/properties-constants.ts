@@ -11,6 +11,8 @@ import { resolveMediaRef } from '@/lib/mediaDevicePairs';
 import { useMediaPairsStore } from '@/stores/mediaPairsStore';
 import { AlignCenter, AlignLeft, AlignRight, AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd } from 'lucide-react';
 import { format } from 'date-fns';
+import { formatClock } from '@/lib/entityExtras';
+import { SHOW_KEYS as ANIMATED_WEATHER_SHOW_KEYS } from '@/lib/animatedWeather/config';
 import { resolveTimeValue, sourceUnitHint, timeUnitAbbr, parseDuration, parseInstant, formatDurationCompact } from '@/lib/timeValue';
 import { evaluateCondition as evaluateConditionImpl, readEntityPath } from '@/lib/conditions';
 import { BUILT_IN_FONT_OPTIONS } from '@/lib/userFonts';
@@ -263,11 +265,12 @@ export const CONDITIONAL_OPERATORS = [
 export const HA_WIDGET_TYPES = [
   'advanced-entity-display', 'toggle-switch', 'image-widget', 'slider-widget',
   'media-player-widget', 'gauge-widget', 'sunrise-sunset-widget', 'camera-stream-widget',
-  'light-control-widget', 'thermostat-widget', 'radial-progress-widget', 'linear-gauge-widget', 'ha-history-line-chart-widget', 'button-widget',
+  'light-control-widget', 'thermostat-widget', 'radial-progress-widget', 'radial-gauge-widget', 'linear-gauge-widget', 'ha-history-line-chart-widget', 'button-widget',
   'icon-widget', 'label-widget', 'label-visual-box-widget', 'visual-box', 'entity-value', 'round-thermostat', 'power-button', 'toggle-slider',
   'countdown-widget', 'agenda-widget', 'calendar-widget', 'connection-monitor', 'color-light-widget', 'color-picker-widget', 'insight-graph-widget', 'flip-widget', 'smart-group-widget',
   'select-widget', 'entity-table-widget', 'todo-list-widget', 'keypad-widget', 'energy-flow-widget',
-  'light-source', 'curator-widget',
+  'light-source', 'curator-widget', 'trend-widget', 'breakdown-widget', 'chart-widget',
+  'speaker-group-widget', 'music-browser-widget', 'status-grid-widget',
 ];
 
 // Ring Clock Widget Defaults
@@ -421,6 +424,20 @@ const DEFAULT_ANIMATED_WEATHER_CONFIG: Omit<WidgetConfig, 'id'> = {
   ...ANIMATED_WEATHER_NEW_WIDGET,
 };
 const DEFAULT_RADIAL_PROGRESS_CONFIG: Omit<WidgetConfig, 'id'> = { type: 'radial-progress-widget', x: 10, y: 10, width: 150, height: 150 };
+// The Radial Gauge replaces Gauge and Radial Progress in the Add list. A new one
+// starts as a glowing gradient ring with no card behind it.
+const DEFAULT_RADIAL_GAUGE_CONFIG: Omit<WidgetConfig, 'id'> = {
+  type: 'radial-gauge-widget', x: 10, y: 10, width: 160, height: 160,
+  minValue: 0, maxValue: 100, radialPreset: 'ring', strokeWidthPercentage: 10,
+  radialColorMode: 'gradient', progressColor: '#38bdf8', radialGradientEndColor: '#8b5cf6', radialGlow: true,
+  transparentBackground: true, noBorder: true,
+};
+const DEFAULT_CHART_CONFIG: Omit<WidgetConfig, 'id'> = { type: 'chart-widget', x: 10, y: 10, width: 360, height: 200, chartKind: 'area' };
+const DEFAULT_SPEAKER_GROUP_CONFIG: Omit<WidgetConfig, 'id'> = { type: 'speaker-group-widget', x: 10, y: 10, width: 300, height: 240, backgroundColor: '#111827', noBorder: true, borderRadiusTopLeft: 22, borderRadiusTopRight: 22, borderRadiusBottomRight: 22, borderRadiusBottomLeft: 22 };
+const DEFAULT_MUSIC_BROWSER_CONFIG: Omit<WidgetConfig, 'id'> = { type: 'music-browser-widget', x: 10, y: 10, width: 380, height: 360, musicMode: 'library', musicMediaType: 'playlist', backgroundColor: '#111827', noBorder: true, borderRadiusTopLeft: 22, borderRadiusTopRight: 22, borderRadiusBottomRight: 22, borderRadiusBottomLeft: 22 };
+const DEFAULT_STATUS_GRID_CONFIG: Omit<WidgetConfig, 'id'> = { type: 'status-grid-widget', x: 10, y: 10, width: 380, height: 260, statusLayout: 'grid', statusShape: 'hexagon', statusShowHeader: true, backgroundColor: '#111827', noBorder: true, borderRadiusTopLeft: 22, borderRadiusTopRight: 22, borderRadiusBottomRight: 22, borderRadiusBottomLeft: 22 };
+const DEFAULT_BREAKDOWN_CONFIG: Omit<WidgetConfig, 'id'> = { type: 'breakdown-widget', x: 10, y: 10, width: 340, height: 200, breakdownKind: 'donut' };
+const DEFAULT_TREND_CONFIG: Omit<WidgetConfig, 'id'> = { type: 'trend-widget', x: 10, y: 10, width: 200, height: 26, transparentBackground: true, noBorder: true, trendPeriod: '24h' };
 const DEFAULT_LINEAR_GAUGE_CONFIG: Omit<WidgetConfig, 'id'> = {
   type: 'linear-gauge-widget', x: 10, y: 10, width: 320, height: 90,
   minValue: 0, maxValue: 100, transparentBackground: true,
@@ -684,6 +701,24 @@ export const DEFAULT_SMART_GROUP_CONFIG: Omit<WidgetConfig, 'id'> = {
 };
 
 // --- Widget Default Configs ---
+/**
+ * Add-list presets: an existing component set up for one job, so the list has
+ * a name for it. A dial is a Radial Gauge that is dragged; a weather sky is the
+ * Animated Weather widget with every readout off, to sit behind a card.
+ */
+export const DIAL_PRESET_CONFIG: Omit<WidgetConfig, 'id'> = {
+  ...DEFAULT_RADIAL_GAUGE_CONFIG,
+  width: 200, height: 200,
+  radialPreset: 'dial', radialStartAngle: 225, radialSweep: 270, radialDirection: 'cw', radialCaps: 'round', radialIndicator: 'fill', radialTrack: 'solid',
+  strokeWidthPercentage: 8, radialGlow: false,
+  radialControl: true, rangeFromEntity: true,
+};
+export const WEATHER_SKY_PRESET_CONFIG: Omit<WidgetConfig, 'id'> = {
+  ...DEFAULT_ANIMATED_WEATHER_CONFIG,
+  aniWeatherShow: Object.fromEntries(ANIMATED_WEATHER_SHOW_KEYS.map(key => [key, false])),
+  aniWeatherShowCelestial: true,
+};
+
 export const WIDGET_TEMPLATES: Record<string, Omit<WidgetConfig, 'id'>> = {
   'label-widget': DEFAULT_LABEL_CONFIG,
   'label-visual-box-widget': DEFAULT_LABEL_VISUAL_BOX_CONFIG,
@@ -712,8 +747,18 @@ export const WIDGET_TEMPLATES: Record<string, Omit<WidgetConfig, 'id'>> = {
   'round-thermostat': DEFAULT_ROUND_THERMOSTAT_CONFIG,
   'current-and-forecast-weather-widget': DEFAULT_CURRENT_AND_FORECAST_CONFIG,
   'animated-weather-widget': DEFAULT_ANIMATED_WEATHER_CONFIG,
+  // Presets: Add-list entries that add an existing type set up for one job.
+  'dial-preset': DIAL_PRESET_CONFIG,
+  'weather-sky-preset': WEATHER_SKY_PRESET_CONFIG,
   'radial-progress-widget': DEFAULT_RADIAL_PROGRESS_CONFIG,
+  'radial-gauge-widget': DEFAULT_RADIAL_GAUGE_CONFIG,
   'linear-gauge-widget': DEFAULT_LINEAR_GAUGE_CONFIG,
+  'trend-widget': DEFAULT_TREND_CONFIG,
+  'breakdown-widget': DEFAULT_BREAKDOWN_CONFIG,
+  'speaker-group-widget': DEFAULT_SPEAKER_GROUP_CONFIG,
+  'music-browser-widget': DEFAULT_MUSIC_BROWSER_CONFIG,
+  'status-grid-widget': DEFAULT_STATUS_GRID_CONFIG,
+  'chart-widget': DEFAULT_CHART_CONFIG,
   'ha-history-line-chart-widget': DEFAULT_HA_HISTORY_LINE_CHART_CONFIG,
   'select-widget': DEFAULT_SELECT_WIDGET_CONFIG,
   'todo-list-widget': DEFAULT_TODO_LIST_CONFIG,
@@ -793,6 +838,7 @@ export const getWidgetMinDimensions = (type?: WidgetConfig['type']): { minW: num
     case 'power-button':
     case 'icon-widget':
     case 'radial-progress-widget':
+    case 'radial-gauge-widget':
     case 'connection-monitor':
     case 'notification-widget':
       minW = 32;
@@ -827,6 +873,30 @@ export const getWidgetMinDimensions = (type?: WidgetConfig['type']): { minW: num
       // so it stays readable right down to a strip (see layout.ts).
       minW = 120;
       minH = 64;
+      break;
+    case 'chart-widget':
+      minW = 60;
+      minH = 30;
+      break;
+    case 'breakdown-widget':
+      minW = 40;
+      minH = 30;
+      break;
+    case 'status-grid-widget':
+      minW = 40;
+      minH = 24;
+      break;
+    case 'speaker-group-widget':
+      minW = 140;
+      minH = 60;
+      break;
+    case 'music-browser-widget':
+      minW = 160;
+      minH = 100;
+      break;
+    case 'trend-widget':
+      minW = 30;
+      minH = 12;
       break;
     case 'media-player-widget':
     case 'ha-history-line-chart-widget':
@@ -917,11 +987,11 @@ export const applyTransforms = (
         // "00:20:20" → 20.3 min, or "1h 20m"; since/until measure a moment from now.
         const nowMs = context?.nowMs ?? Date.now();
         const unitHint = sourceUnitHint(transform.sourceUnit, context?.unitOfMeasurement);
-        if (transform.outputUnit === 'auto-text') {
+        if (transform.outputUnit === 'auto-text' || transform.outputUnit === 'clock') {
           const ms = transform.mode === 'duration'
             ? parseDuration(finalValue, unitHint)
             : (() => { const at = parseInstant(finalValue); return at === null ? null : (transform.mode === 'since' ? nowMs - at : at - nowMs); })();
-          if (ms !== null) { finalValue = formatDurationCompact(ms); finalUnit = ''; }
+          if (ms !== null) { finalValue = transform.outputUnit === 'clock' ? formatClock(ms) : formatDurationCompact(ms); finalUnit = ''; }
         } else {
           const n = resolveTimeValue(transform.mode, finalValue, { unitHint, outputUnit: transform.outputUnit, nowMs });
           if (n !== null) { finalValue = Number(n.toFixed(transform.decimals ?? 1)); finalUnit = timeUnitAbbr(transform.outputUnit); }
@@ -959,12 +1029,13 @@ export const applyTransforms = (
         }
       } else if (transform.type === 'dateFormat' && transform.outputFormat) {
         let valueAsString = String(finalValue);
-        const isoDateRegex = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}(?::\d{2})?)?/;
+        // A T between date and time, or the space Home Assistant's calendars and date helpers write; seconds may be left out.
+        const isoDateRegex = /\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}(?::\d{2})?)?/;
         const match = valueAsString.match(isoDateRegex);
         if (match) {
           const matchedDateString = match[0];
           try {
-            const date = new Date(matchedDateString);
+            const date = new Date(matchedDateString.replace(' ', 'T'));
             if (!isNaN(date.getTime())) {
               const formattedDate = format(date, transform.outputFormat);
               if (transform.dateFormatOnlyMatch) {

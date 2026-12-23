@@ -6,7 +6,7 @@ import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import type { WidgetConfig, ConditionConfig, DashboardConfig as AppDashboardConfig, ActionToggleTarget } from '@/types/dashboard';
 import type { DisplayEntity, HACallServiceMessage } from '@/types/home-assistant';
 import { cn } from '@/lib/utils';
-import { runWidgetTargetAction, runActionSequence } from '@/lib/widgetActions';
+import { runWidgetTargetAction, runActionSequence, runStepValueAction } from '@/lib/widgetActions';
 import { GripVertical, Image as ImageIcon } from 'lucide-react';
 import { useDashboardStore } from '@/stores/dashboardStore';
 import { goToDashboardPage } from '@/stores/dashboardPagesStore';
@@ -335,6 +335,10 @@ export const ImageWidget: React.FC<ImageWidgetProps> = ({
 
     // Widget-targeting actions (show/hide/toggle, flip) are handled by a shared helper.
     if (runWidgetTargetAction({ ...widget, actionType: widget.buttonActionType })) return;
+    if (widget.buttonActionType === 'stepValue') {
+      runStepValueAction(widget, { callService, defaultConnectionId: widget.haConnectionId || null });
+      return;
+    }
 
     if (widget.buttonActionType === 'navigateToDashboard' && widget.targetDashboardId && onInitiateNavigation) {
       let targetUrl = `/dashboard/${widget.targetDashboardId}`;

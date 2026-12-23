@@ -38,6 +38,29 @@ export function parseCollectionEntityId(id: string | undefined | null): { widget
   return { widgetId, index: n };
 }
 
+/** Whether reading `sourceEntityId` would make collection `widgetId` feed on
+ * itself: the source is one of its own record entities, or a record entity of
+ * another collection whose own source leads back to it. Such a collection
+ * never settles (each pass rebuilds its records from the ones it just
+ * published), so the source is refused everywhere it could be read or picked.
+ * `sourceOf` gives the configured source entity of any collection widget. */
+export function collectionSourceLoops(
+  widgetId: string,
+  sourceEntityId: string | undefined | null,
+  sourceOf: (widgetId: string) => string | undefined | null,
+): boolean {
+  const seen = new Set<string>();
+  let next = sourceEntityId;
+  for (;;) {
+    const parsed = parseCollectionEntityId(next);
+    if (!parsed) return false;
+    if (parsed.widgetId === widgetId) return true;
+    if (seen.has(parsed.widgetId)) return false; // a loop elsewhere, not through this one
+    seen.add(parsed.widgetId);
+    next = sourceOf(parsed.widgetId);
+  }
+}
+
 /** The "Current record" entity of a collection: the one pickers list. */
 export const isRecordEntityId = (id: string | undefined | null): boolean => parseCollectionEntityId(id)?.index === 'record';
 
@@ -47,7 +70,7 @@ export const isRecordEntityId = (id: string | undefined | null): boolean => pars
 
 export type CollectionRecord = Record<string, unknown>;
 
-export type ExtractReason = 'ok' | 'no-source' | 'unavailable' | 'not-an-array' | 'parse-error' | 'empty';
+export type ExtractReason = 'ok' | 'no-source' | 'loop' | 'unavailable' | 'not-an-array' | 'parse-error' | 'empty';
 
 export interface ExtractResult {
   records: CollectionRecord[];
@@ -564,6 +587,7 @@ export function instantiateTemplate(container: WidgetConfig, allWidgets: WidgetC
 export function describeCollection(result: ExtractResult, shown: number, fields: number): string {
   switch (result.reason) {
     case 'no-source': return 'Pick an entity and the attribute that holds the list.';
+    case 'loop': return 'A collection cannot read its own records. Pick the entity that holds the list.';
     case 'unavailable': return 'Source entity is unavailable.';
     case 'parse-error': return 'The attribute is not valid JSON.';
     case 'not-an-array': return 'The attribute is not a list of records.';
