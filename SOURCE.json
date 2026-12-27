@@ -1,6 +1,6 @@
 {
   "description": "Provenance of this export. The app repository is private; the commit is recorded so the panel release can be traced to it.",
-  "app_repository": "billwhyte/HADashboard",
+  "app_repository": "private",
   "app_commit": "f5944f62934d5e7c6e2dd7123872efac855b0141",
   "app_commit_dirty": false,
   "exported_at": "2026-12-23T18:28:45.221Z",
