@@ -36,7 +36,7 @@ export const OVERRIDES_BY_TYPE: Record<string, AvailableOverrides> = {
   'current-weather-icon-widget': set('animation', 'appearance'),
   'digital-clock-widget': set('animation', 'appearance'),
   'digital-date-widget': set('animation', 'appearance'),
-  'entity-value': set('appearance', 'textColor', 'typography'),
+  'entity-value': set('animation', 'appearance', 'textColor', 'typography'),
   'garage-door-widget': set('animation', 'appearance'),
   'gauge-widget': set('animation', 'appearance'),
   'group': set('animation', 'appearance', 'boxEffect', 'disableSpecialEffects', 'sceneLighting'),

@@ -1,10 +1,10 @@
 {
   "description": "Provenance of this export. The app repository is private; the commit is recorded so the panel release can be traced to it.",
   "app_repository": "private",
-  "app_commit": "f5944f62934d5e7c6e2dd7123872efac855b0141",
+  "app_commit": "f526a2c2308deb9b80c2e756c64be8c10f821a5e",
   "app_commit_dirty": false,
-  "exported_at": "2026-12-23T18:28:45.221Z",
-  "bundle_version": "0.17.0",
+  "exported_at": "2026-12-31T20:27:38.375Z",
+  "bundle_version": "0.18.0",
   "file_count": 222,
   "exported_tests": [
     "tests/unit/webSnippetUrlGuard.test.ts"

@@ -217,6 +217,24 @@ export function deckOrder(sources: ButtonSource[]): ButtonSource[] {
     .map(x => x.source);
 }
 
+/** Average glyph width as a share of the font size, and the room a button keeps around its label. */
+const LABEL_CHAR_SHARE = 0.6;
+const LABEL_PADDING = 36;
+const MAX_LABEL_FIT_WIDTH = 260;
+
+/**
+ * Width for the ordinary (text-faced) buttons of one batch: the template's
+ * width, grown so the longest label is not cut off, up to a limit. One width
+ * for the whole batch keeps the rows lined up.
+ */
+export function labelFitWidth(names: string[], template: { width?: number; fontSize?: number | string }): number {
+  const base = template.width || 120;
+  const fontSize = Number(template.fontSize) || 14;
+  const longest = Math.max(0, ...names.map(n => (n || '').length));
+  const wanted = Math.ceil(longest * fontSize * LABEL_CHAR_SHARE) + LABEL_PADDING;
+  return Math.max(base, Math.min(wanted, Math.max(base, MAX_LABEL_FIT_WIDTH)));
+}
+
 /**
  * One button widget per entity, wired to press it, laid out in a grid.
  *
@@ -280,13 +298,18 @@ export function buildButtonWidgets(sources: ButtonSource[], options: BuildButton
     }
   }
 
-  // Everything else: rows. Cells stay square; other buttons use the template size.
+  // Everything else: rows. Cells stay square; other buttons use the template
+  // size, widened to fit the longest label among them.
+  const flowWidth = labelFitWidth(
+    flowing.flatMap(item => ('entityId' in item ? [item.name] : [])),
+    template,
+  );
   let x = origin.x;
   let y = nextY;
   let rowHeight = 0;
   for (const item of flowing) {
     const isCell = !('entityId' in item);
-    const w = isCell ? size : (template.width || 120);
+    const w = isCell ? size : flowWidth;
     const h = isCell ? cellHeight(item, size, gap) : (template.height || 40);
     if (x > origin.x && x + w > options.areaWidth) {
       x = origin.x;

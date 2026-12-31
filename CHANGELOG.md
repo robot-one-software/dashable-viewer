@@ -1,3 +1,24 @@
+# 0.18.0
+
+Fixes from the last week of December 2026, so a dashboard drawn in the
+panel matches the same dashboard in the current Dashable editor.
+
+- **WebRTC Player.** The player reports the stream's real size once the
+  picture arrives, and again if it changes, so a camera set to match its
+  stream keeps the camera's shape. The stream is detached when live view
+  ends, so no frozen frame is left behind.
+- **Status Grid.** Tiles at their largest size are set out in a block shaped
+  like the box, not stacked in the fewest columns. The details panel follows
+  the font size, and the map says so when nothing has a place yet.
+- **Collection.** A filter row that is still being filled in filters nothing,
+  instead of hiding every record. With no matching records the collection
+  shows a short message in place of an empty template.
+- **Conditions.** A condition on the clock's time of day reads its value as a
+  time, and Entity Value conditions can change the animation.
+- **Flip Widget.** New flip widgets hide their other sides by default, so
+  three or more views do not show through the front.
+- Dependencies: nanoid 3.3.20, postcss 8.5.23.
+
 # 0.17.0
 
 Everything added to Dashable in December 2026, so dashboards built with the

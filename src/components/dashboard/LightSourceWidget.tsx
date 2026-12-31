@@ -123,7 +123,9 @@ export const LightSourceWidget: React.FC<LightSourceWidgetProps> = ({
     : baseColor;
 
   let brightness = computed.lightBrightness;
-  if (widget.lightFollowEntityBrightness && boundEntity) {
+  // An off entity reports 0% brightness. In the editor an off light still
+  // shows lit (see below), so its 0% is not applied there.
+  if (widget.lightFollowEntityBrightness && boundEntity && (isOn || !isEditing)) {
     brightness = (brightness * (entityBrightnessPct(boundEntity) ?? 100)) / 100;
   }
   if (!isOn && !isEditing) {

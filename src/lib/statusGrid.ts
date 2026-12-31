@@ -453,6 +453,11 @@ export interface FitOptions {
  * The largest tiles that fit `count` of them into a box: tries every number of
  * columns and keeps the one that leaves the tiles biggest. Hexagons sit point up
  * in rows that interlock, every other row shifted half a tile.
+ *
+ * The columns are chosen before `maxSize` is applied. When several column counts
+ * would all reach the largest size allowed, the tiles are therefore set out the
+ * way they would be if they could grow, in a block shaped like the box, and not
+ * in the fewest columns that happen to reach that size.
  */
 export function fitTiles(count: number, width: number, height: number, shape: StatusShape, options: FitOptions = {}): TileFit {
   const n = Math.max(0, Math.floor(count));
@@ -476,12 +481,12 @@ export function fitTiles(count: number, width: number, height: number, shape: St
       byWidth = width / (across * (1 + ratio) - ratio);
       byHeight = hex ? height / ((rows - 1) * (1 + ratio) * ROW_STEP + HEX_RATIO) : height / (rows * (1 + ratio) - ratio);
     }
-    const size = Math.min(byWidth, byHeight, maxSize);
+    const size = Math.min(byWidth, byHeight);
     if (size > best.size + 1e-6) best = { size, columns, rows };
     // Wider than the box needs: more columns only shrink the tiles from here on.
     if (rows === 1) break;
   }
-  const size = Math.max(minSize, best.size);
+  const size = Math.max(minSize, Math.min(best.size, maxSize));
   const gap = fixed !== null ? fixed : size * ratio;
   const step = size + gap;
   const rowStep = hex ? step * ROW_STEP : step;
@@ -498,6 +503,20 @@ export function fitTiles(count: number, width: number, height: number, shape: St
     height: (best.rows - 1) * rowStep + tileHeight,
     positions,
   };
+}
+
+/**
+ * How much larger than its usual size the text of the panel a tap opens is
+ * drawn. The usual size goes with the default font size (13 pixels) and is the
+ * smallest it gets. A larger font grows the panel's text with it, to at most 1.6
+ * times, and to no more than leaves the panel within about two thirds of the
+ * component's height (for `lines` rows of text) and a name and a value side by
+ * side within its width.
+ */
+export function panelScale(fontSize: number, lines: number, width: number, height: number): number {
+  const wanted = fontSize > 0 ? fontSize / 13 : 1;
+  const room = Math.min((height * 0.66) / (30 + Math.max(1, lines) * 20), (width - 16) / 200);
+  return Math.max(1, Math.min(wanted, room, 1.6));
 }
 
 /** The corners of a pointy-top hexagon in a box, pulled in by `inset` on every side. */

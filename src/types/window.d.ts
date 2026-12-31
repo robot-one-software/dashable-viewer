@@ -11,6 +11,10 @@ declare global {
         DashableMobile?: {
             setVolume: (val: number) => void;
             setBrightness: (val: number) => void;
+            /** Player app only: the auto-brightness rules as JSON, or "null" to turn them off. */
+            setAutoBrightnessConfig?: (json: string) => void;
+            /** Player app only: a JPEG data URL of the screen, or "" if it could not be taken. */
+            captureScreenshot?: () => string;
         };
     }
 }

@@ -333,11 +333,14 @@ export const CollectionWidget: React.FC<CollectionWidgetProps> = ({
     const fields = discoverFields(records, { maxRecords: 20 });
     const summary = describeCollection(extracted, records.length, fields.length);
     const cellDiffers = cell.width !== Math.round(widget.width) || cell.height !== Math.round(widget.height);
+    // With no record to show, the template's bindings have nothing to read
+    // (text parts would print "undefined"), so say why instead of drawing it.
+    const noRecords = records.length === 0;
     // Ghost cells show where the other records of a slide / grid page land.
     const ghosts: Array<{ left: number; top: number }> = [];
-    if (hasChildren && style === 'slide') {
+    if (hasChildren && !noRecords && style === 'slide') {
       for (let i = 1; i < perPage; i++) ghosts.push(vertical ? { left: 0, top: i * (cell.height + gap) } : { left: i * (cell.width + gap), top: 0 });
-    } else if (hasChildren && style === 'grid') {
+    } else if (hasChildren && !noRecords && style === 'grid') {
       const g = gridShape(widget);
       for (let i = 1; i < g.columns * g.rows; i++) ghosts.push({ left: (i % g.columns) * (cell.width + gap), top: Math.floor(i / g.columns) * (cell.height + gap) });
     }
@@ -347,7 +350,12 @@ export const CollectionWidget: React.FC<CollectionWidgetProps> = ({
         style={frameStyle}
         onMouseDown={onMouseDown}
       >
-        {hasChildren ? (
+        {hasChildren && noRecords ? (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-center px-4 pointer-events-none">
+            <Newspaper className="h-6 w-6 text-muted-foreground/60" />
+            <p className="text-xs text-muted-foreground">{extracted.reason !== 'ok' ? summary : 'No records match the Records settings.'}</p>
+          </div>
+        ) : hasChildren ? (
           <GroupWidgetContainer
             widget={{ ...widget, type: 'group', x: 0, y: 0, width: cell.width, height: cell.height, transparentBackground: true, noBorder: true, conditionalStylingConfigs: undefined, animationType: undefined } as WidgetConfig}
             allWidgets={allWidgets}
@@ -370,7 +378,7 @@ export const CollectionWidget: React.FC<CollectionWidgetProps> = ({
             <p className="text-xs text-muted-foreground">Collection: open the template from the properties panel, or pick a starter layout, to design one record.</p>
           </div>
         )}
-        {cellDiffers && hasChildren && (
+        {cellDiffers && hasChildren && !noRecords && (
           <div
             className="absolute pointer-events-none border border-dashed border-primary/60 rounded-sm"
             style={{ left: 0, top: 0, width: cell.width, height: cell.height }}

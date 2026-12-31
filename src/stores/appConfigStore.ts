@@ -8,7 +8,7 @@ import { PUBLIC_SETTINGS_DOC_PATH as SYSTEM_SETTINGS_DOC_PATH } from '@/lib/syst
 
 const DEFAULT_LIMITS = {
   dashboardCountLimit: 1,
-  widgetCountLimit: 20,
+  widgetCountLimit: 100,
   geminiTtsEnabled: false,
 };
 

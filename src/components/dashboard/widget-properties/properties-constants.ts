@@ -645,6 +645,8 @@ export const DEFAULT_FLIP_WIDGET_CONFIG: Omit<WidgetConfig, 'id'> = {
   flipAutoReturnDelay: 5,
   flipAnimationType: 'flip-horizontal',
   enableFlipResizing: false,
+  // With three or more views the other sides would show through the front.
+  flipHideBackfaces: true,
   childWidgetIds: [],
   flipBackChildWidgetIds: [],
   transparentBackground: true,

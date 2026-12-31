@@ -230,6 +230,21 @@ const toComparable = (v: unknown): string => {
   return String(v);
 };
 
+const isBlankValue = (v: unknown): boolean => v === undefined || v === null || String(v).trim() === '';
+
+/** Whether a filter row is filled in far enough to filter with. A row with no
+ * field, or with no value for an operator that compares against one, is still
+ * being typed and must not hide every record. "is empty" and "is not empty"
+ * take no value; "between" and "not between" need both ends. */
+export function filterIsComplete(filter: CollectionFilter | null | undefined): boolean {
+  if (!filter || !filter.path) return false;
+  const op = filter.operator || 'eq';
+  if (op === 'is_null' || op === 'is_not_null') return true;
+  if (isBlankValue(filter.value)) return false;
+  if ((op === 'between' || op === 'not_between') && isBlankValue(filter.value2)) return false;
+  return true;
+}
+
 export function filterMatches(record: CollectionRecord, filter: CollectionFilter): boolean {
   if (!filter.path) return true;
   const actual = readField(record, filter.path);
@@ -265,7 +280,7 @@ function compareFieldValues(a: unknown, b: unknown, as: SortAs): number {
  * in either direction. Never mutates the input. */
 export function processCollection(records: CollectionRecord[], transform: CollectionConfig['transform'] | undefined): CollectionRecord[] {
   let out = records;
-  const filters = (transform?.filters || []).filter(f => f && f.path);
+  const filters = (transform?.filters || []).filter(filterIsComplete);
   if (filters.length) out = out.filter(r => filters.every(f => filterMatches(r, f)));
 
   const sort = transform?.sort;

@@ -17,7 +17,7 @@ import { useHomeAssistant } from '@/hooks/useHomeAssistant';
 import { useWidgetConnectionId } from '@/hooks/useChartSeries';
 import { useHaRegistry } from '@/hooks/useHaRegistry';
 import {
-  buildTiles, countLevels, fitTiles, hasStatusRules, headline, hexagonPoints, levelLabels, selectStatusEntities, siblingFor, siblingsOf, sinceText,
+  buildTiles, countLevels, fitTiles, hasStatusRules, headline, hexagonPoints, levelLabels, panelScale, selectStatusEntities, siblingFor, siblingsOf, sinceText,
   statusFilterOf, statusNeedsRegistry, valueText, STATUS_COLORS, type StatusLevel, type StatusShape, type StatusTile, fitNameSize,
 } from '@/lib/statusGrid';
 import { buildTree, deviceLinks, uplinkSensors } from '@/lib/statusTree';
@@ -191,6 +191,9 @@ const StatusGridWidgetInner: React.FC<StatusGridWidgetProps> = ({ widget, isEdit
     return placeTiles(shown, effectiveEntities, places, { home, rest: widget.statusMapRest || 'home' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapOn, placeholder, shown, places, home, widget.statusMapRest, positionsKey]);
+
+  // In the editor the map is drawn even with nothing on it; say why it is empty.
+  const mapEmpty = mapOn && isEditing && !placeholder && !!placed && placed.unplaced.length > 0 && placed.groups.every(g => g.tiles.length === 0);
 
   // What a tap opened must still be there.
   useEffect(() => {
@@ -403,6 +406,10 @@ const StatusGridWidgetInner: React.FC<StatusGridWidgetProps> = ({ widget, isEdit
   const openEntity = open ? effectiveEntities[open.entityId] : undefined;
   const openSince = openEntity ? Date.parse(openEntity.last_changed || openEntity.last_updated || '') : NaN;
   const openMore = open ? siblingsOf(open.entityId, effectiveEntities, registry).map(s => ({ name: s.name, value: valueText(effectiveEntities[s.entityId], now) })).filter(s => s.value).slice(0, height < 220 ? 2 : 5) : [];
+  // The panels' text follows the font size, within what the component has room for.
+  const openScale = panelScale(fs, 1 + (isNaN(openSince) ? 0 : 1) + openMore.length, width, height);
+  const placeScale = panelScale(fs, 1 + Math.min(placeTilesNow.length, placeRows) + (placeTilesNow.length > placeRows ? 1 : 0), width, height);
+  const sized = (px: number, scale: number) => Math.round(px * scale * 10) / 10;
 
   let body: React.ReactNode;
   if (waiting) body = null;
@@ -438,24 +445,29 @@ const StatusGridWidgetInner: React.FC<StatusGridWidgetProps> = ({ widget, isEdit
             <span className="rounded-full px-2.5 py-1" style={{ ...quiet, opacity: 1, fontSize: 11, backgroundColor: 'rgba(0,0,0,0.6)', color: '#ffffff' }}>Choose what to show in the settings</span>
           </div>
         )}
+        {mapEmpty && !waiting && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center" style={{ padding: 6 }} data-status-hint="map">
+            <span className="rounded-full px-2.5 py-1 text-center" style={{ ...quiet, opacity: 1, fontSize: 11, backgroundColor: 'rgba(0,0,0,0.6)', color: '#ffffff' }}>Nothing has a place yet. Add a place in the settings</span>
+          </div>
+        )}
         {place && placeTilesNow.length > 0 && (
           <div
             role="dialog" aria-label={place.name} data-status-place={place.key} onClick={e => { e.stopPropagation(); setPlace(null); }}
             className="absolute" style={{ left: 8, right: 8, bottom: 8, zIndex: 5, cursor: 'pointer', borderRadius: 12, padding: '10px 12px', backgroundColor: 'rgba(10,14,24,0.95)', border: '1px solid rgba(255,255,255,0.14)', boxShadow: '0 8px 24px rgba(0,0,0,0.45)' }}
           >
             <div className="flex items-center" style={{ gap: 8 }}>
-              <span className="min-w-0 flex-1 truncate" style={{ fontFamily: font.fontFamily, fontSize: 14, fontWeight: 600, color: '#ffffff' }}>{place.name}</span>
-              <span className="shrink-0" style={{ fontFamily: font.fontFamily, fontSize: 13, fontWeight: 600, color: colors[headline(placeTilesNow, labels).level] }}>{placeSummary(placeTilesNow)}</span>
+              <span className="min-w-0 flex-1 truncate" style={{ fontFamily: font.fontFamily, fontSize: sized(14, placeScale), fontWeight: 600, color: '#ffffff' }}>{place.name}</span>
+              <span className="shrink-0" style={{ fontFamily: font.fontFamily, fontSize: sized(13, placeScale), fontWeight: 600, color: colors[headline(placeTilesNow, labels).level] }}>{placeSummary(placeTilesNow)}</span>
             </div>
             <div className="flex flex-col" style={{ marginTop: 6, gap: 3 }}>
               {placeTilesNow.slice(0, placeRows).map(t => (
-                <div key={t.entityId} className="flex items-center" data-status-place-row={t.entityId} style={{ gap: 8, fontFamily: font.fontFamily, fontSize: 12 }}>
-                  <span className="shrink-0" style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: colors[t.level] }} />
+                <div key={t.entityId} className="flex items-center" data-status-place-row={t.entityId} style={{ gap: 8, fontFamily: font.fontFamily, fontSize: sized(12, placeScale) }}>
+                  <span className="shrink-0" style={{ width: sized(8, placeScale), height: sized(8, placeScale), borderRadius: '50%', backgroundColor: colors[t.level] }} />
                   <span className="min-w-0 flex-1 truncate" style={{ color: '#ffffff' }}>{t.name}</span>
                   <span className="shrink-0" style={{ color: colors[t.level], fontWeight: 600 }}>{t.stateText}</span>
                 </div>
               ))}
-              {placeTilesNow.length > placeRows && <div style={{ fontFamily: font.fontFamily, fontSize: 11, color: 'rgba(255,255,255,0.55)', paddingLeft: 16 }}>and {placeTilesNow.length - placeRows} more</div>}
+              {placeTilesNow.length > placeRows && <div style={{ fontFamily: font.fontFamily, fontSize: sized(11, placeScale), color: 'rgba(255,255,255,0.55)', paddingLeft: sized(8, placeScale) + 8 }}>and {placeTilesNow.length - placeRows} more</div>}
             </div>
           </div>
         )}
@@ -465,15 +477,15 @@ const StatusGridWidgetInner: React.FC<StatusGridWidgetProps> = ({ widget, isEdit
             className="absolute" style={{ left: 8, right: 8, bottom: 8, zIndex: 5, cursor: 'pointer', borderRadius: 12, padding: '10px 12px', backgroundColor: 'rgba(10,14,24,0.95)', border: '1px solid rgba(255,255,255,0.14)', boxShadow: '0 8px 24px rgba(0,0,0,0.45)' }}
           >
             <div className="flex items-center" style={{ gap: 8 }}>
-              <span className="shrink-0" style={{ width: 10, height: 10, borderRadius: '50%', backgroundColor: colors[open.level] }} />
-              <span className="min-w-0 flex-1 truncate" style={{ fontFamily: font.fontFamily, fontSize: 14, fontWeight: 600, color: '#ffffff' }}>{open.name}</span>
-              <span className="shrink-0" style={{ fontFamily: font.fontFamily, fontSize: 13, fontWeight: 600, color: colors[open.level] }}>{open.stateText}</span>
+              <span className="shrink-0" style={{ width: sized(10, openScale), height: sized(10, openScale), borderRadius: '50%', backgroundColor: colors[open.level] }} />
+              <span className="min-w-0 flex-1 truncate" style={{ fontFamily: font.fontFamily, fontSize: sized(14, openScale), fontWeight: 600, color: '#ffffff' }}>{open.name}</span>
+              <span className="shrink-0" style={{ fontFamily: font.fontFamily, fontSize: sized(13, openScale), fontWeight: 600, color: colors[open.level] }}>{open.stateText}</span>
             </div>
-            {!isNaN(openSince) && <div style={{ fontFamily: font.fontFamily, fontSize: 12, color: 'rgba(255,255,255,0.6)', marginTop: 2, paddingLeft: 18 }}>{now - openSince < 45_000 ? 'Since just now' : `For ${sinceText(now - openSince)}`}</div>}
+            {!isNaN(openSince) && <div style={{ fontFamily: font.fontFamily, fontSize: sized(12, openScale), color: 'rgba(255,255,255,0.6)', marginTop: 2, paddingLeft: sized(10, openScale) + 8 }}>{now - openSince < 45_000 ? 'Since just now' : `For ${sinceText(now - openSince)}`}</div>}
             {openMore.length > 0 && (
-              <div className="flex flex-col" style={{ marginTop: 6, paddingLeft: 18, gap: 2 }}>
+              <div className="flex flex-col" style={{ marginTop: 6, paddingLeft: sized(10, openScale) + 8, gap: 2 }}>
                 {openMore.map(row => (
-                  <div key={row.name} className="flex items-baseline" style={{ gap: 8, fontFamily: font.fontFamily, fontSize: 12 }}>
+                  <div key={row.name} className="flex items-baseline" style={{ gap: 8, fontFamily: font.fontFamily, fontSize: sized(12, openScale) }}>
                     <span className="min-w-0 flex-1 truncate" style={{ color: 'rgba(255,255,255,0.6)' }}>{row.name}</span>
                     <span className="shrink-0" style={{ color: '#ffffff', fontVariantNumeric: 'tabular-nums' }}>{row.value}</span>
                   </div>

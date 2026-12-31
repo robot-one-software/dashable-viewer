@@ -143,11 +143,31 @@ export const WebRTCWidget: React.FC<WebRTCWidgetProps> = ({
     };
   }, []);
 
+  // Remembers the picture's size on the widget, for the settings panel. The
+  // session rarely knows it (a stream has no size until its first frame is
+  // decoded), so the video element reports it too: see onLoadedMetadata and
+  // onResize below.
+  const noteStreamSize = useCallback((streamWidth: number, streamHeight: number) => {
+    if (!(streamWidth > 0) || !(streamHeight > 0)) return;
+    setAspectRatio(streamWidth / streamHeight);
+    const dims = `${streamWidth}x${streamHeight}`;
+    if (lastReportedDimsRef.current === dims) return;
+    lastReportedDimsRef.current = dims;
+    const current = useDashboardStore.getState().dashboardConfig?.widgets.find(w => w.id === widget.id);
+    if (current && (current.lastKnownStreamWidth !== streamWidth || current.lastKnownStreamHeight !== streamHeight)) {
+      updateWidget(widget.id, { lastKnownStreamWidth: streamWidth, lastKnownStreamHeight: streamHeight });
+    }
+  }, [widget.id, updateWidget]);
+
   // Acquire the shared stream session and mirror its state locally. Release
   // on unmount/hide — the manager parks the live stream for a grace window so
   // an immediate remount resumes without a spinner.
   useEffect(() => {
     if (isEditing || computedStyles.shouldHide || !entityId || !haConfig?.id) {
+      // Nothing to play here: let go of a stream left on the element by live
+      // view, or it stays on screen (playing through the session's grace
+      // period, then stopped on its last frame) behind the editor's placeholder.
+      if (videoRef.current?.srcObject) videoRef.current.srcObject = null;
       setIsLoading(false);
       setError(null);
       return;
@@ -161,17 +181,8 @@ export const WebRTCWidget: React.FC<WebRTCWidgetProps> = ({
     const sync = (s: WebRTCSessionState) => {
       setIsLoading(s.status === 'connecting' || s.status === 'idle');
       setError(s.status === 'error' ? s.error : null);
-      setAspectRatio(s.aspectRatio);
-      if (s.streamWidth && s.streamHeight) {
-        const dims = `${s.streamWidth}x${s.streamHeight}`;
-        if (lastReportedDimsRef.current !== dims) {
-          lastReportedDimsRef.current = dims;
-          const current = useDashboardStore.getState().dashboardConfig?.widgets.find(w => w.id === widget.id);
-          if (current && (current.lastKnownStreamWidth !== s.streamWidth || current.lastKnownStreamHeight !== s.streamHeight)) {
-            updateWidget(widget.id, { lastKnownStreamWidth: s.streamWidth, lastKnownStreamHeight: s.streamHeight });
-          }
-        }
-      }
+      if (s.aspectRatio) setAspectRatio(s.aspectRatio);
+      if (s.streamWidth && s.streamHeight) noteStreamSize(s.streamWidth, s.streamHeight);
     };
     sync(handle.getState());
     const unsubscribe = handle.subscribe(sync);
@@ -319,7 +330,12 @@ export const WebRTCWidget: React.FC<WebRTCWidgetProps> = ({
             playsInline
             className="bg-black"
             style={videoStyle}
-            onLoadedMetadata={(e) => e.currentTarget.play().catch(e => console.error("Error playing video on load:", e))}
+            onLoadedMetadata={(e) => {
+              const v = e.currentTarget;
+              noteStreamSize(v.videoWidth, v.videoHeight);
+              v.play().catch(err => console.error("Error playing video on load:", err));
+            }}
+            onResize={(e) => noteStreamSize(e.currentTarget.videoWidth, e.currentTarget.videoHeight)}
           />
         </div>
         {overlayContent}
